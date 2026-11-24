@@ -6,6 +6,7 @@ import { usageServiceApi } from '@/services/api/usageService';
 import { useAuthStore, useUsageServiceStore } from '@/stores';
 import {
   buildPanelManagerServiceCandidates,
+  canReadRequestMonitoringHistory,
   managerConfigMatchesPanel,
   resolvePanelFeatureAvailability,
   usePanelFeatureAvailability,
@@ -182,6 +183,14 @@ describe('panel feature availability', () => {
     expect(availability.serverCodexInspectionAvailable).toBe(true);
     expect(availability.requestMonitoringAvailable).toBe(false);
     expect(availability.reason).toBe('monitoring_disabled');
+    expect(canReadRequestMonitoringHistory(availability)).toBe(true);
+    expect(canReadRequestMonitoringHistory({
+      requestMonitoringAvailable: false, reason: 'service_unavailable',
+    })).toBe(false);
+    expect(canReadRequestMonitoringHistory({
+      requestMonitoringAvailable: false, reason: 'service_not_configured',
+    })).toBe(false);
+
   });
 
   it('requires a configured CPA connection for server inspection', () => {

@@ -33,6 +33,13 @@ export interface PanelFeatureAvailability {
   reason: PanelFeatureUnavailableReason | '';
 }
 
+// Pausing collection does not revoke authenticated access to stored history.
+export function canReadRequestMonitoringHistory(
+  availability: Pick<PanelFeatureAvailability, 'requestMonitoringAvailable' | 'reason'>
+): boolean {
+  return availability.requestMonitoringAvailable || availability.reason === 'monitoring_disabled';
+}
+
 export interface ResolvePanelFeatureAvailabilityInput {
   checking?: boolean;
   panelHostConfirmed: boolean;

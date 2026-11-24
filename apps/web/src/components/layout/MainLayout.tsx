@@ -61,7 +61,7 @@ import {
   type PluginResourceEntry,
 } from '@/features/plugins/pluginResources';
 import { triggerHeaderRefresh } from '@/hooks/useHeaderRefresh';
-import { usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
+import { canReadRequestMonitoringHistory, usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
 import { getDemoLogoutPath, prefixRouteBase, stripRouteBase } from '@/features/demo/demoMode';
 import { LANGUAGE_LABEL_KEYS, LANGUAGE_ORDER, STORAGE_KEY_SIDEBAR } from '@/utils/constants';
 import { isSupportedLanguage } from '@/utils/language';
@@ -559,7 +559,7 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
         icon: sidebarIcons.usageAnalytics,
       }
     : null;
-  const monitoringNavItem = featureAvailability.requestMonitoringAvailable
+  const monitoringNavItem = canReadRequestMonitoringHistory(featureAvailability)
     ? {
         path: '/monitoring',
         label: t('nav.monitoring_center'),

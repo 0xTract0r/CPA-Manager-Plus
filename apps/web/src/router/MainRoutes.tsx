@@ -41,7 +41,7 @@ import { PluginsPage } from '@/pages/PluginsPage';
 import { SystemPage } from '@/pages/SystemPage';
 import { ManagerUpdatePage } from '@/pages/ManagerUpdatePage';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
+import { canReadRequestMonitoringHistory, usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
 import { ensureRouteBasePathname, isDemoMode } from '@/features/demo/demoMode';
 import { useAuthStore, useConfigStore } from '@/stores';
 
@@ -63,7 +63,7 @@ function CodexFastLegacyRedirect() {
   return <Navigate replace to={`${isDemoMode() ? ensureRouteBasePathname(target) : target}?${params}`} />;
 }
 
-type FeatureKey = 'requestMonitoring' | 'modelPrices' | 'serverCodexInspection';
+type FeatureKey = 'requestMonitoring' | 'requestMonitoringHistory' | 'modelPrices' | 'serverCodexInspection';
 
 function PluginGate({ children }: { children: ReactElement }) {
   const supportsPlugin = useAuthStore((state) => state.supportsPlugin);
@@ -89,9 +89,11 @@ function FeatureGate({
   const enabled =
     feature === 'requestMonitoring'
       ? availability.requestMonitoringAvailable
-      : feature === 'modelPrices'
-        ? availability.modelPricesAvailable
-        : availability.serverCodexInspectionAvailable;
+      : feature === 'requestMonitoringHistory'
+        ? canReadRequestMonitoringHistory(availability)
+        : feature === 'modelPrices'
+          ? availability.modelPricesAvailable
+          : availability.serverCodexInspectionAvailable;
 
   if (availability.checking) {
     return fallback ?? <LoadingSpinner />;
@@ -220,7 +222,7 @@ const mainRoutes: RouteObject[] = [
   {
     path: '/monitoring',
     element: (
-      <FeatureGate feature="requestMonitoring">
+      <FeatureGate feature="requestMonitoringHistory">
         <MonitoringCenterPage />
       </FeatureGate>
     ),

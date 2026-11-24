@@ -2742,6 +2742,7 @@
     "account_focus_unsupported": "This version does not support exact account details yet. Refresh the account list or upgrade, then select the account again.",
     "usage_disabled_title": "Usage statistics are disabled",
     "usage_disabled_body": "Request Monitoring depends on Manager Server or compatible usage data. Enable usage statistics and verify Manager Server is running to populate runtime metrics here.",
+    "request_monitoring_history_available": "Collection of new requests is paused. Saved history remains available by date and status.",
     "request_monitoring_disabled_title": "Request monitoring is disabled",
     "request_monitoring_unavailable_title": "Request monitoring service unavailable",
     "request_monitoring_disabled_body": "CPA Manager Plus is not currently reading request records. Enable request monitoring in CPA Manager Plus Configuration when you need this page.",

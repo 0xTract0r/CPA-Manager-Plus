@@ -16,6 +16,7 @@ import { useAuthStore } from '@/stores';
 const DEFAULT_REFRESH_THROTTLE_MS = 5_000;
 
 export interface UseMonitoringAnalyticsParams {
+  allowStoredHistoryWhenPaused?: boolean;
   fastImpactOptions?: MonitoringAnalyticsRequest['fast_impact_options'];
   fromMs?: number | null;
   toMs?: number | null;
@@ -82,6 +83,7 @@ const buildInFlightRequestIdentityKey = (
 };
 
 export function useMonitoringAnalytics({
+  allowStoredHistoryWhenPaused = false,
   fastImpactOptions,
   fromMs,
   toMs,
@@ -176,7 +178,9 @@ export function useMonitoringAnalytics({
   );
   const activeDataScopeKey = dataScopeKey || requestKey;
   const serviceBase = availability.serviceBase;
-  const enabled = availability.available && Boolean(serviceBase) && Boolean(request);
+  const canReadAnalytics = availability.available ||
+    (allowStoredHistoryWhenPaused && availability.reason === 'monitoring_disabled');
+  const enabled = canReadAnalytics && Boolean(serviceBase) && Boolean(request);
   const connectionScope = JSON.stringify([apiBase, serviceBase, managementKey]);
   const connectionScopeRef = useRef(connectionScope);
   connectionScopeRef.current = connectionScope;

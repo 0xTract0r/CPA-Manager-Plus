@@ -226,6 +226,7 @@ export function MonitoringCenterPage() {
   const showNotification = useNotificationStore((state) => state.showNotification);
   const showConfirmation = useNotificationStore((state) => state.showConfirmation);
   const requestMonitoringAvailability = useRequestMonitoringAvailability();
+  const collectionPaused = requestMonitoringAvailability.reason === 'monitoring_disabled';
   const connectionFingerprint = useMemo(
     () => createCodexInspectionConnectionFingerprint(apiBase, managementKey),
     [apiBase, managementKey]
@@ -819,6 +820,7 @@ export function MonitoringCenterPage() {
     },
     isCurrentLayer &&
       documentVisible &&
+      !collectionPaused &&
       connectionStatus === 'connected' &&
       Number(autoRefreshMs) > 0
       ? Number(autoRefreshMs)
@@ -831,18 +833,15 @@ export function MonitoringCenterPage() {
   }, [isCurrentLayer, loadHeaderSnapshots, requestMonitoringAvailability.serviceBase]);
 
   const monitoringUnavailable =
-    !requestMonitoringAvailability.checking && !requestMonitoringAvailability.available;
+    !requestMonitoringAvailability.checking &&
+    !requestMonitoringAvailability.available &&
+    !collectionPaused;
   const usageTransferAvailable = requestMonitoringAvailability.available;
-  const monitoringUnavailableTitle =
-    requestMonitoringAvailability.reason === 'monitoring_disabled'
-      ? t('monitoring.request_monitoring_disabled_title')
-      : t('monitoring.request_monitoring_unavailable_title');
+  const monitoringUnavailableTitle = t('monitoring.request_monitoring_unavailable_title');
   const monitoringUnavailableBody =
-    requestMonitoringAvailability.reason === 'monitoring_disabled'
-      ? t('monitoring.request_monitoring_disabled_body')
-      : requestMonitoringAvailability.reason === 'service_unavailable'
-        ? t('monitoring.request_monitoring_service_unavailable_body')
-        : t('monitoring.request_monitoring_not_configured_body');
+    requestMonitoringAvailability.reason === 'service_unavailable'
+      ? t('monitoring.request_monitoring_service_unavailable_body')
+      : t('monitoring.request_monitoring_not_configured_body');
   const monitoringBlockingLoading =
     monitoringLoading && (!monitoringScopeTransitioning || !hasMonitoringPresentationSnapshot);
   const overallLoading =
@@ -2360,6 +2359,13 @@ export function MonitoringCenterPage() {
         monitoringUnavailableBody={monitoringUnavailableBody}
         t={t}
       />
+
+      {collectionPaused && (
+        <div className={styles.callout} role="status">
+          <strong>{t('monitoring.request_monitoring_disabled_title')}</strong>
+          <span>{t('monitoring.request_monitoring_history_available')}</span>
+        </div>
+      )}
 
       <MonitoringDatabaseMaintenanceHint
         performanceDegraded={monitoringMaintenanceWarning}

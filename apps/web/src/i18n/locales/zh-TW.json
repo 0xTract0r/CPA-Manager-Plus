@@ -2739,6 +2739,7 @@
     "account_focus_unsupported": "此版本暫不支援精確明細，請重新整理帳號列表或升級後重新選擇。",
     "usage_disabled_title": "尚未啟用使用統計",
     "usage_disabled_body": "請求監控需要 Manager Server 提供用量資料。請先開啟「使用統計」，並確認 Manager Server 正在執行。",
+    "request_monitoring_history_available": "已停止收集新請求。仍可依日期和狀態查看已儲存的歷史記錄。",
     "request_monitoring_disabled_title": "請求監控未啟用",
     "request_monitoring_unavailable_title": "請求監控服務不可用",
     "request_monitoring_disabled_body": "CPA Manager Plus 目前沒有讀取請求記錄。需要使用監控頁時，請到 CPA Manager Plus 設定中啟用請求監控。",

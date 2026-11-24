@@ -650,6 +650,7 @@ export function useMonitoringData({
   // 概览聚合不会每 5s 重发；切窗(scope 重锚)/手动强制刷新时会前移，立即重拉。dataScopeKey
   // 仍用共享的 eventsScopeKey，保证 dataStale 在切窗时即时翻 true(供 KPI「更新中」判定)。
   const analytics = useMonitoringAnalytics({
+    allowStoredHistoryWhenPaused: true,
     fromMs:
       accountFocusAcceptedId && focusRequestWindow
         ? focusRequestWindow.fromMs
@@ -689,6 +690,7 @@ export function useMonitoringData({
   // 请求中拆开后，概览面板（KPI/图表）不必等这个大分页请求返回即可先渲染，且该请求可
   // 独立设置更长超时/更低 limit。分页游标(loadMoreEvents)固定走这个独立请求。
   const eventsAnalytics = useMonitoringAnalytics({
+    allowStoredHistoryWhenPaused: true,
     fromMs:
       accountFocusAcceptedId && focusRequestWindow
         ? focusRequestWindow.fromMs
@@ -727,6 +729,7 @@ export function useMonitoringData({
     [analyticsBounds, searchApiKeyHash, searchQuery, timeRange]
   );
   const filterSelectorsAnalytics = useMonitoringAnalytics({
+    allowStoredHistoryWhenPaused: true,
     fromMs: analyticsBounds?.startMs,
     toMs: analyticsBounds?.endMs,
     nowMs: analyticsNowMs,

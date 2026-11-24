@@ -2739,6 +2739,7 @@
     "account_focus_unsupported": "此版本暂不支持精确明细，请刷新账号列表或升级后重新选择。",
     "usage_disabled_title": "使用统计尚未启用",
     "usage_disabled_body": "请求监控需要 Manager Server 提供用量数据。请先开启“使用统计”，并确认 Manager Server 正在运行。",
+    "request_monitoring_history_available": "已停止采集新请求。仍可按日期和状态查看已保存的历史记录。",
     "request_monitoring_disabled_title": "请求监控未启用",
     "request_monitoring_unavailable_title": "请求监控服务不可用",
     "request_monitoring_disabled_body": "CPA Manager Plus 当前没有读取请求记录。需要使用监控页时，请到 CPA Manager Plus 配置中启用请求监控。",
