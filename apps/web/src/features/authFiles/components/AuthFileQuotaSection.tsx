@@ -177,7 +177,7 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
       }));
       showNotification(t('auth_files.quota_refresh_failed', { name: file.name, message }), 'error');
     }
-  }, [config, disableControls, file, quota, quotaOverride, quotaType, refreshUnavailable, showNotification, storeKey, t, updateQuotaState]);
+  }, [config, disableControls, file, quota, quotaOverride, quotaType, refreshUnavailable, setUnavailableStoreKey, showNotification, storeKey, t, updateQuotaState]);
 
   const displayQuota = quotaOverride === undefined || (quotaOverride === null && refreshUnavailable) ? quota : (quotaOverride ?? undefined);
   const quotaStatus = displayQuota?.status ?? 'idle';

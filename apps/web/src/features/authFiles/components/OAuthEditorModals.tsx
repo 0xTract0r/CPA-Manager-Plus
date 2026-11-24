@@ -120,11 +120,14 @@ function useEditorBaseline<T>(
 // Close/reopen or a scope change invalidates a pending save's UI effects.
 function useEditorSaveSession(open: boolean, scope: string) {
   const active = useRef<{ saving: boolean } | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState({ open, scope, saving: false });
+  const sameSession = saveState.open === open && saveState.scope === scope;
+  if (!sameSession) {
+    setSaveState({ open, scope, saving: false });
+  }
 
   useLayoutEffect(() => {
     active.current = open ? { saving: false } : null;
-    setSaving(false);
     return () => {
       active.current = null;
     };
@@ -134,17 +137,17 @@ function useEditorSaveSession(open: boolean, scope: string) {
     const session = active.current;
     if (!session || session.saving) return undefined;
     session.saving = true;
-    setSaving(true);
+    setSaveState((state) => ({ ...state, saving: true }));
     return {
       isCurrent: () => active.current === session,
       finish: () => {
         if (active.current !== session) return;
         session.saving = false;
-        setSaving(false);
+        setSaveState((state) => ({ ...state, saving: false }));
       },
     };
   }, []);
-  return { saving, beginSave };
+  return { saving: sameSession && saveState.saving, beginSave };
 }
 
 const findProviderEntries = <T,>(record: Record<string, T>, providerKey: string): T | undefined => {
