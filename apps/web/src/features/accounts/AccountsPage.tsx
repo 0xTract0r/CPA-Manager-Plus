@@ -7494,9 +7494,7 @@ export function AccountsPage() {
             invalidateCodexCredentialStatusForSelectionKeys([row.selectionKey], {
               supersedeAuthenticationActionEvidence: true,
               supersedeQuotaActionEvidence: quotaRefreshSuccess,
-              supersedeCooldownEvidence: wasDisabled
-                ? credentialRecoverySuccess
-                : gatewaySyncSuccess,
+              supersedeCooldownEvidence: gatewaySyncSuccess && credentialRecoverySuccess,
             });
 
             if (gatewaySyncSuccess && quotaRefreshSuccess && credentialRecoverySuccess) {
@@ -7505,7 +7503,7 @@ export function AccountsPage() {
               showNotification(
                 t('codex_quota.reset_gateway_failed', {
                   name: displayName,
-                  defaultValue: `${displayName} 已完成重置，但同步网关冷却失败，请稍后重试或手动刷新网关。`,
+                  defaultValue: `${displayName} 的网关冷却未清除，仍显示上次已知状态。`,
                 }),
                 'warning'
               );

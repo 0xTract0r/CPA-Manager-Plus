@@ -1957,7 +1957,7 @@
     "reset_no_credits": "{{name}} 目前沒有可用的重置配額",
     "reset_nothing_to_reset": "{{name}} 目前無需重設配額",
     "reset_invalid_outcome": "返回資料缺少有效重設狀態",
-    "reset_gateway_failed": "{{name}} 已完成重設，但同步閘道冷卻失敗，請稍後重試或手動重新整理閘道。",
+    "reset_gateway_failed": "{{name}} 的閘道冷卻狀態未清除，仍顯示上次已知狀態。",
     "reset_partial_success": "{{name}} 已完成重置，但最新配額刷新失敗，請手動刷新或稍後重試。",
     "reset_credits_available_label": "剩餘",
     "reset_credits_unit": "次",

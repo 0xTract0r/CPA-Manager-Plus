@@ -1957,7 +1957,7 @@
     "reset_no_credits": "No reset credits currently available for {{name}}",
     "reset_nothing_to_reset": "No rate limit currently needs to be reset for {{name}}",
     "reset_invalid_outcome": "Upstream response is missing a valid reset status",
-    "reset_gateway_failed": "{{name}} quota reset completed, but syncing gateway cooldown failed. Please retry resetting gateway cooldown manually.",
+    "reset_gateway_failed": "Gateway cooldown for {{name}} was not cleared. The last known status is still shown.",
     "reset_partial_success": "{{name}} quota reset completed, but refreshing the latest quota failed. Refresh manually or retry later.",
     "reset_credits_available_label": "Remaining",
     "reset_credits_unit": "resets",

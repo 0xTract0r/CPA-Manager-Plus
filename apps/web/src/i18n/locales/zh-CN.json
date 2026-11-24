@@ -1957,7 +1957,7 @@
     "reset_no_credits": "{{name}} 当前没有可用的重置额度",
     "reset_nothing_to_reset": "{{name}} 当前无需重置额度",
     "reset_invalid_outcome": "返回数据缺少有效重置状态",
-    "reset_gateway_failed": "{{name}} 已完成重置，但同步网关冷却失败，请稍后重试或手动刷新网关。",
+    "reset_gateway_failed": "{{name}} 的网关冷却未清除，仍显示上次已知状态。",
     "reset_partial_success": "{{name}} 已完成重置，但最新额度刷新失败，请手动刷新或稍后重试。",
     "reset_credits_available_label": "剩余",
     "reset_credits_unit": "次",
