@@ -6,7 +6,7 @@ import {
   type AuthFileLookupTarget,
   type AuthFilesApiRequestScope,
 } from '@/services/api';
-import type { AuthFileItem } from '@/types';
+import type { AuthFileAccountSettings, AuthFileItem } from '@/types';
 import { useNotificationStore } from '@/stores';
 import {
   AUTH_FILE_CONFIGURATION_INVALID_JSON,
@@ -37,6 +37,7 @@ export type AuthFileConfigurationEditorState = {
   record: Record<string, unknown> | null;
   recordIndex: number | null;
   providerKey: string;
+  refreshSettings?: Pick<AuthFileAccountSettings, 'editable_fields' | 'refresh_enabled' | 'auth_index' | 'revision' | 'warnings'>;
   originalDraft: AuthFileConfigurationDraft | null;
   draft: AuthFileConfigurationDraft | null;
 };
@@ -68,6 +69,7 @@ export type UseAuthFileConfigurationEditorResult = {
   reset: () => void;
   reload: () => Promise<void>;
   save: () => Promise<void>;
+  setRefreshEnabled: (enabled: boolean) => Promise<void>;
 };
 
 const EMPTY_ERRORS: AuthFileConfigurationErrors = {};
@@ -172,9 +174,20 @@ export function useAuthFileConfigurationEditor(
     );
 
     try {
-      const rawText = requestScope
-        ? await authFilesApi.downloadText(fileName, requestScope)
-        : await authFilesApi.downloadText(fileName);
+      const target = getAuthFilePatchTarget(targetFile);
+      const [rawText, refreshSettings] = await Promise.all([
+        requestScope
+          ? authFilesApi.downloadText(fileName, requestScope)
+          : authFilesApi.downloadText(fileName),
+        target.authIndex && normalizedSourceMemberCount < 2
+          ? authFilesApi.getAccountSettings(target.runtimeId || fileName, requestScope)
+              .then((settings) =>
+                settings?.editable_fields?.includes('refresh_enabled') &&
+                settings.revision && settings.auth_index === String(target.authIndex)
+                  ? settings : undefined)
+              .catch(() => undefined)
+          : undefined,
+      ]);
       if (requestIdRef.current !== requestId || connectionKeyRef.current !== requestConnectionKey) {
         return;
       }
@@ -189,6 +202,7 @@ export function useAuthFileConfigurationEditor(
           saving: false,
           error: '',
           record: parsed.record,
+          refreshSettings,
           recordIndex: parsed.recordIndex,
           providerKey: parsed.providerKey,
           originalDraft: draft,
@@ -207,7 +221,7 @@ export function useAuthFileConfigurationEditor(
           : previous
       );
     }
-  }, [enabled, normalizedConnectionKey, requestScope, resolveLoadError]);
+  }, [enabled, normalizedConnectionKey, normalizedSourceMemberCount, requestScope, resolveLoadError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -388,6 +402,7 @@ export function useAuthFileConfigurationEditor(
       let nextProviderKey = providerKeySnapshot;
       let nextRecordIndex = state.recordIndex;
       let sourceRefreshWarning = '';
+      let nextRefreshSettings: AuthFileAccountSettings | undefined;
       try {
         const refreshedRawText = requestScope
           ? await authFilesApi.downloadText(fileName, requestScope)
@@ -400,6 +415,12 @@ export function useAuthFileConfigurationEditor(
         nextRecord = refreshed.record;
         nextProviderKey = refreshed.providerKey;
         nextRecordIndex = refreshed.recordIndex;
+        if (state.refreshSettings) {
+          const settings = await authFilesApi.getAccountSettings(patchTarget.runtimeId || fileName, requestScope);
+          if (!isCurrentTarget()) return;
+          if (settings?.revision && settings.auth_index === state.refreshSettings.auth_index &&
+              settings.editable_fields?.includes('refresh_enabled')) nextRefreshSettings = settings;
+        }
       } catch (refreshError: unknown) {
         if (!isCurrentTarget()) return;
         sourceRefreshWarning = resolveLoadError(refreshError);
@@ -420,6 +441,7 @@ export function useAuthFileConfigurationEditor(
             saving: false,
             error: sourceRefreshWarning,
             record: nextRecord,
+            refreshSettings: nextRefreshSettings,
             recordIndex: nextRecordIndex,
             providerKey: nextProviderKey,
             originalDraft: normalizedDraft,
@@ -473,8 +495,46 @@ export function useAuthFileConfigurationEditor(
     t,
   ]);
 
+  const setRefreshEnabled = async (enabled: boolean) => {
+    const settings = state?.refreshSettings;
+    if (!state || !settings?.revision || !settings.auth_index || settings.refresh_enabled === enabled ||
+        dirty || disableControls || sharedSourceReadOnly || state.loading || state.saving || state.error ||
+        saveInFlightScopesRef.current.has(currentScopeKey)) return;
+    const requestId = requestIdRef.current;
+    const scopeKey = currentScopeKey;
+    const isCurrent = () =>
+      requestIdRef.current === requestId &&
+      getConfigurationScopeKey(connectionKeyRef.current, fileRef.current) === scopeKey;
+    const setSaving = (saving: boolean, refreshSettings = settings) => {
+      setScopedState((previous) =>
+        isCurrent() && previous?.scopeKey === scopeKey
+          ? { ...previous, value: { ...previous.value, saving, refreshSettings } }
+          : previous);
+    };
+    saveInFlightScopesRef.current.add(scopeKey);
+    setSaving(true);
+    try {
+      const updated = await authFilesApi.updateAccountSettings(
+        { name: state.fileName, auth_index: settings.auth_index, revision: settings.revision,
+          refresh_enabled: enabled },
+        getAuthFilePatchTarget(state.authFile),
+        requestScope
+      );
+      if (isCurrent()) setSaving(false, updated);
+    } catch (error) {
+      if (isCurrent()) {
+        setSaving(false);
+        const message = error instanceof Error ? error.message : t('common.unknown_error');
+        showNotification(`${t('notification.update_failed')}: ${message}`, 'error');
+      }
+    } finally {
+      saveInFlightScopesRef.current.delete(scopeKey);
+    }
+  };
+
   return {
     state,
+    setRefreshEnabled,
     draft: state?.draft ?? null,
     errors: patchResult.errors,
     dirty,

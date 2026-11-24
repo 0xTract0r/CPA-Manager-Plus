@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { Input } from '@/components/ui/Input';
 import { CoolingPolicySelect } from '@/components/providers/CoolingPolicySelect';
 import type { AccountRow } from '@/features/accounts/model/accountRows';
@@ -114,6 +115,7 @@ const makeEditor = (
   reset: vi.fn(),
   reload: vi.fn(async () => undefined),
   save: vi.fn(async () => undefined),
+  setRefreshEnabled: vi.fn(async () => undefined),
 });
 
 const renderTab = (
@@ -136,6 +138,20 @@ const renderTab = (
 };
 
 describe('AccountConfigurationTab', () => {
+  it('renders the refresh control only for the capability and forwards a boolean', () => {
+    const editor = makeEditor('codex');
+    const label = 'auth_files.account_settings_refresh_enabled';
+    const unavailable = renderTab(makeRow(), editor);
+    expect(unavailable.root.findAllByType(ToggleSwitch).filter((control) => control.props.ariaLabel === label)).toHaveLength(0);
+    editor.state!.refreshSettings = { refresh_enabled: false, revision: 'r1', auth_index: 'auth-1', warnings: [] };
+    const supported = renderTab(makeRow(), editor);
+    const toggle = supported.root.findAllByType(ToggleSwitch).find((control) => control.props.ariaLabel === label);
+    expect(toggle?.props.checked).toBe(false);
+    act(() => toggle?.props.onChange(true));
+    expect(editor.setRefreshEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    act(() => { unavailable.unmount(); supported.unmount(); });
+  });
+
   it.each([true, false])(
     'retains the loaded form during reload or failure (loading=%s)',
     (loading) => {

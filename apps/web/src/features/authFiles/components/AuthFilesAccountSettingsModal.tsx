@@ -1703,6 +1703,16 @@ export function AuthFilesAccountSettingsModal(props: AuthFilesAccountSettingsMod
                 onChange={(enabled) => onChange('disabled', !enabled)} />
             </div>
           )}
+          {editor.editableFields.includes('refresh_enabled') && (
+            <div className="form-group">
+              <ToggleSwitch
+                checked={editor.refreshEnabled} disabled={disabled}
+                label={t('auth_files.account_settings_refresh_enabled')}
+                ariaLabel={t('auth_files.account_settings_refresh_enabled')}
+                onChange={(enabled) => onChange('refreshEnabled', enabled)}
+              />
+            </div>
+          )}
           {editor.editableFields.includes('note') && (
             <Input label={t('auth_files.note_label')} value={editor.note}
               disabled={disabled} data-testid="account-settings-note-input"

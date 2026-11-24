@@ -129,6 +129,7 @@ const makeEditor = ({
     reset: vi.fn(),
     reload: vi.fn(async () => undefined),
     save: vi.fn(async () => undefined),
+    setRefreshEnabled: vi.fn(async () => undefined),
   };
 };
 

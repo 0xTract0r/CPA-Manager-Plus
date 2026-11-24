@@ -253,6 +253,21 @@ export function AccountConfigurationTab({
         </div>
       </section>
 
+      {state.refreshSettings && (
+        <div className={styles.configurationFieldFull}>
+          <ToggleSwitch
+            checked={state.refreshSettings.refresh_enabled}
+            disabled={disabled || dirty}
+            label={t('auth_files.account_settings_refresh_enabled')}
+            ariaLabel={t('auth_files.account_settings_refresh_enabled')}
+            onChange={(enabled) => void editor.setRefreshEnabled(enabled)}
+          />
+          {state.refreshSettings.warnings?.map((warning) => (
+            <p key={warning} role="status">{warning}</p>
+          ))}
+        </div>
+      )}
+
       {(capabilities.websockets || capabilities.xaiRouting || capabilities.claudeCloak) && (
         <section className={styles.configurationSection}>
           <h3 className={styles.configurationSectionTitle}>

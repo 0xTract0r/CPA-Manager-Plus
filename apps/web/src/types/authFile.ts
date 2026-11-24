@@ -155,6 +155,8 @@ export interface AuthFileAccountSettingsActivation {
  */
 export interface AuthFileAccountSettings {
   editable_fields?: string[];
+  auth_index?: string;
+  revision?: string;
   proxy_url: string;
   note: string;
   disabled: boolean;
@@ -221,6 +223,8 @@ export interface AuthFileAccountSettingsResponse {
  */
 export interface AuthFileAccountSettingsPatchRequest {
   name: string;
+  auth_index?: string;
+  revision?: string;
   proxy_url?: string | null;
   note?: string | null;
   disabled?: boolean;

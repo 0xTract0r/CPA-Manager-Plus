@@ -20,6 +20,8 @@ const createDeferred = <T,>() => {
 const { mocks } = vi.hoisted(() => ({
   mocks: {
     downloadText: vi.fn(),
+    getAccountSettings: vi.fn(),
+    updateAccountSettings: vi.fn(),
     list: vi.fn(),
     lookup: vi.fn(),
     patchFieldsWithPluginSourceFallback: vi.fn(),
@@ -45,6 +47,8 @@ vi.mock('@/services/api', async (importOriginal) => {
     authFilesApi: {
       ...actual.authFilesApi,
       downloadText: mocks.downloadText,
+      getAccountSettings: mocks.getAccountSettings,
+      updateAccountSettings: mocks.updateAccountSettings,
       list: mocks.list,
       lookup: mocks.lookup,
       patchFieldsWithPluginSourceFallback: mocks.patchFieldsWithPluginSourceFallback,
@@ -152,6 +156,8 @@ describe('useAuthFileConfigurationEditor', () => {
     latest = null;
     renderer = null;
     mocks.downloadText.mockReset();
+    mocks.getAccountSettings.mockReset().mockResolvedValue(undefined);
+    mocks.updateAccountSettings.mockReset();
     mocks.list.mockReset();
     mocks.lookup.mockReset();
     mocks.patchFieldsWithPluginSourceFallback.mockReset();
@@ -178,6 +184,31 @@ describe('useAuthFileConfigurationEditor', () => {
 
   afterEach(() => {
     act(() => renderer?.unmount());
+  });
+
+  it('edits only refresh on the selected credential and reads the committed value when reopened', async () => {
+    let remote = {
+      editable_fields: ['note', 'disabled', 'refresh_enabled'],
+      auth_index: 'auth-1', revision: 'first', refresh_enabled: true,
+    };
+    mocks.getAccountSettings.mockImplementation(async () => remote);
+    mocks.updateAccountSettings.mockImplementation(async (request) => {
+      expect(request).toEqual({ name: 'xai.json', auth_index: 'auth-1', revision: 'first', refresh_enabled: false });
+      remote = { ...remote, refresh_enabled: false, revision: 'next' };
+      return remote;
+    });
+    await act(async () => { renderer = create(<Harness />); });
+    await flush();
+    expect(latest!.state?.refreshSettings?.refresh_enabled).toBe(true);
+    await act(async () => { await latest!.setRefreshEnabled(false); });
+    expect(mocks.updateAccountSettings).toHaveBeenCalledOnce();
+    expect(mocks.patchFieldsWithPluginSourceFallback).not.toHaveBeenCalled();
+    expect(latest!.state?.refreshSettings?.refresh_enabled).toBe(false);
+    await act(async () => { renderer!.update(<Harness enabled={false} />); });
+    await act(async () => { renderer!.update(<Harness />); });
+    await flush();
+    expect(latest!.state?.refreshSettings?.refresh_enabled).toBe(false);
+    expect(latest!.state?.refreshSettings?.revision).toBe('next');
   });
 
   it('loads, saves a minimal identity-verified patch, and keeps the editor open', async () => {

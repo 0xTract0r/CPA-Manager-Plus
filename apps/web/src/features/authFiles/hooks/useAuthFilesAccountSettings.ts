@@ -122,7 +122,7 @@ function validateProxyUrl(value: string): { valid: boolean; reason?: ProxyUrlVal
 
 export type AccountSettingsEditorState = {
   editableFields?: readonly string[];
-  ordinaryBaseline?: { note: string; disabled: boolean };
+  ordinaryBaseline?: { note: string; disabled: boolean; refreshEnabled: boolean; revision?: string; authIndex?: string };
   fileName: string;
   /** 原始 auth 文件对象；供弹窗内的身份变更审计面板（reauth / status 历史）消费。 */
   file: AuthFileItem;
@@ -375,6 +375,10 @@ const buildOrdinarySettingsPatch = (
   if (editor.editableFields?.includes('disabled') &&
       editor.disabled !== editor.ordinaryBaseline?.disabled) {
     patch.disabled = editor.disabled;
+  }
+  if (editor.editableFields?.includes('refresh_enabled') &&
+      editor.refreshEnabled !== editor.ordinaryBaseline?.refreshEnabled) {
+    patch.refresh_enabled = editor.refreshEnabled;
   }
   return patch;
 };
@@ -654,7 +658,11 @@ export function useAuthFilesAccountSettings(
     setAccountSettingsEditor({
       editableFields,
       ordinaryBaseline: editableFields
-        ? { note: normalizedRequest.note ?? '', disabled: normalizedRequest.disabled === true }
+        ? {
+            note: normalizedRequest.note ?? '', disabled: normalizedRequest.disabled === true,
+            refreshEnabled: settings?.refresh_enabled !== false,
+            revision: settings?.revision, authIndex: settings?.auth_index,
+          }
         : undefined,
       fileName: name,
       file,
@@ -830,7 +838,8 @@ export function useAuthFilesAccountSettings(
       if (!prev) return prev;
       if (prev.editableFields &&
           field !== 'prefix' && field !== 'priority' && field !== 'websockets' &&
-          !((field === 'note' || field === 'disabled') && prev.editableFields.includes(field))) {
+          !((field === 'note' || field === 'disabled' || field === 'refreshEnabled') &&
+            prev.editableFields.includes(field === 'refreshEnabled' ? 'refresh_enabled' : field))) {
         return prev;
       }
       if (field === 'proxyUrl') {
@@ -1105,13 +1114,21 @@ export function useAuthFilesAccountSettings(
         const verified = await verifyTarget(session);
         check();
         if (hasSettings) {
-          await authFilesApi.updateAccountSettings(patch, verified.target, session.requestScope);
+          const updated = await authFilesApi.updateAccountSettings({
+            ...patch,
+            ...(editor.ordinaryBaseline?.revision ? {
+              revision: editor.ordinaryBaseline.revision,
+              auth_index: editor.ordinaryBaseline.authIndex,
+            } : {}),
+          }, verified.target, session.requestScope);
           if (!isCurrent(session)) return;
           setAccountSettingsEditor((prev) => prev && {
             ...prev,
             ordinaryBaseline: {
               note: patch.note ?? prev.ordinaryBaseline?.note ?? '',
               disabled: patch.disabled ?? prev.ordinaryBaseline?.disabled ?? false,
+              refreshEnabled: patch.refresh_enabled ?? prev.ordinaryBaseline?.refreshEnabled ?? true,
+              revision: updated?.revision, authIndex: updated?.auth_index,
             },
           });
         }

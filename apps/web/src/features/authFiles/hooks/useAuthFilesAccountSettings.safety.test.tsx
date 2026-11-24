@@ -122,6 +122,24 @@ describe('legacy account editor verified writes', () => {
     expect(mocks.api.patchFieldsWithPluginSourceFallback).not.toHaveBeenCalled();
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
+  it('saves and reopens ordinary refresh through the old direct editor without replaying fields', async () => {
+    let remote = { editable_fields: ['note', 'disabled', 'refresh_enabled'], note: 'old',
+      disabled: false, refresh_enabled: true, revision: 'r1', auth_index: 'index-1' };
+    mocks.api.getAccountSettings.mockImplementation(async () => remote);
+    mocks.api.updateAccountSettings.mockImplementation(async (request) => {
+      expect(request).toEqual({ name: 'legacy.json', refresh_enabled: false, revision: 'r1', auth_index: 'index-1' });
+      remote = { ...remote, refresh_enabled: false, revision: 'r2' };
+      return remote;
+    });
+    const h = mount();
+    await open(h);
+    act(() => h.current().handleAccountSettingsChange('refreshEnabled', false));
+    await save(h);
+    expect(mocks.api.updateAccountSettings).toHaveBeenCalledOnce();
+    expect(mocks.api.patchFieldsWithPluginSourceFallback).not.toHaveBeenCalled();
+    await open(h);
+    expect(h.current().accountSettingsEditor?.refreshEnabled).toBe(false);
+  });
   it('routes fields alone through verified fallback without replaying account settings', async () => {
     const h = mount();
     await open(h);
