@@ -5,11 +5,13 @@ import type {
   ReactNode,
   SetStateAction,
 } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useLocation, useNavigate, type BlockerFunction } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/Button';
+import { buildCompatibilityFileContext } from '@/features/authFiles/model/compatibilityFileNavigation';
+import { ensureRouteBasePathname, isDemoMode } from '@/features/demo/demoMode';
 import { Drawer } from '@/components/ui/Drawer';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/DropdownMenu';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -10290,6 +10292,29 @@ export function AccountsPage() {
         }
         footer={
           <div className={styles.drawerActions}>
+            <Button
+              variant="secondary"
+              disabled={disableControls || configurationSaving || configurationDirty || selectedRow.runtimeOnly}
+              title={t('accounts.compatibility_files_hint')}
+              onClick={() => {
+                const returnSearch = writeAccountsWorkspaceUrlSearch(
+                  location.search,
+                  { ...workspaceUrlState, view: 'accounts', account: selectedRow.selectionKey, detailTab },
+                  DEFAULT_ACCOUNTS_WORKSPACE_UI_STATE
+                );
+                const context = buildCompatibilityFileContext(
+                  selectedRow.fileName, getAuthFileSelectionKey(selectedRow.raw), returnSearch
+                );
+                if (!context) return;
+                const path = isDemoMode() ? ensureRouteBasePathname('/auth-files') : '/auth-files';
+                // 页面切换层会暂存详情页；先卸载其 portal，避免旧遮罩拦住兼容页。
+                flushSync(() => setSelectedRowKey(null));
+                navigate(path, { state: context });
+              }}
+            >
+              <IconFileText size={16} />
+              {t('accounts.open_compatibility_files')}
+            </Button>
             {geminiCliReauthUnavailable ? (
               <span role="status">
                 {t('accounts.reauth_unsupported', { provider: 'Gemini CLI' })}

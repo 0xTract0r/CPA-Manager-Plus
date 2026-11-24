@@ -6712,6 +6712,14 @@
     "storage_freelist_count": "空闲页数 (Freelist Count)"
   },
   "accounts": {
+    "open_compatibility_files": "打开兼容文件管理",
+    "compatibility_files_hint": "请先保存或放弃当前草稿。原编辑与删除保护保持不变。",
+    "compatibility_file_context": "文件：{{name}}。仅聚焦当前页已显示的账号设置按钮。",
+    "compatibility_file_unavailable": "无法唯一确认原文件，未选择文件。",
+    "compatibility_file_not_visible": "当前筛选或分页未显示此文件。请自行调整；页面状态保持不变。",
+    "compatibility_delete_scope": "不会改变筛选、分页或选择；范围删除仍依当前供应商和状态。",
+    "locate_compatibility_editor": "聚焦可见编辑按钮",
+    "return_to_credential": "返回凭证详情",
     "title": "凭证管理",
     "subtitle": "统一管理登录凭证、可用状态、剩余额度和巡检结果。",
     "tabs_label": "凭证管理视图",

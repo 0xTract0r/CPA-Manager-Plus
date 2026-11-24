@@ -6546,6 +6546,14 @@
     "storage_freelist_count": "閒置分頁數 (Freelist Count)"
   },
   "accounts": {
+    "open_compatibility_files": "開啟相容檔案管理",
+    "compatibility_files_hint": "請先儲存或放棄目前草稿。原編輯與刪除保護保持不變。",
+    "compatibility_file_context": "檔案：{{name}}。僅聚焦目前頁面已顯示的帳號設定按鈕。",
+    "compatibility_file_unavailable": "無法唯一確認原檔案，未選取檔案。",
+    "compatibility_file_not_visible": "目前篩選或分頁未顯示此檔案。請自行調整；頁面狀態保持不變。",
+    "compatibility_delete_scope": "不會變更篩選、分頁或選取；範圍刪除仍依目前供應商及狀態。",
+    "locate_compatibility_editor": "聚焦可見編輯按鈕",
+    "return_to_credential": "返回憑證詳情",
     "title": "憑證管理",
     "subtitle": "統一管理登入憑證、可用狀態、剩餘額度和巡檢結果。",
     "tabs_label": "憑證管理視圖",

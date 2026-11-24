@@ -6676,6 +6676,14 @@
     "storage_freelist_count": "Freelist Pages"
   },
   "accounts": {
+    "open_compatibility_files": "Open compatibility file manager",
+    "compatibility_files_hint": "Save or discard the current draft first. Existing edit and deletion protections remain.",
+    "compatibility_file_context": "File: {{name}}. Only focus an account-settings button already shown on this page.",
+    "compatibility_file_unavailable": "The original file cannot be uniquely verified. No file was selected.",
+    "compatibility_file_not_visible": "This file is not shown by the current filters or page. Adjust them manually; page state is unchanged.",
+    "compatibility_delete_scope": "Filters, pagination and selection are unchanged; scoped deletion still follows the current provider and status.",
+    "locate_compatibility_editor": "Focus visible edit button",
+    "return_to_credential": "Return to credential",
     "title": "Credential Management",
     "subtitle": "Manage login credentials, availability, remaining allowance, and inspection results in one place.",
     "tabs_label": "Credential management views",

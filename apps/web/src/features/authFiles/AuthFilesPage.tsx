@@ -11,7 +11,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useTimezone } from '@/hooks/useTimezone';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { animate } from 'motion/mini';
 import type { AnimationPlaybackControlsWithThen } from 'motion-dom';
 import { getAuthFileSourceMemberKey } from '@/features/authFiles/model/authFileMutationSnapshot';
@@ -20,6 +20,9 @@ import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer';
 import { Button } from '@/components/ui/Button';
+import { CompatibilityFileNotice } from '@/features/authFiles/components/CompatibilityFileNotice';
+import { readCompatibilityFileContext, resolveCompatibilityFileContext, focusCompatibilityFileEditor } from '@/features/authFiles/model/compatibilityFileNavigation';
+import { ensureRouteBasePathname, isDemoMode } from '@/features/demo/demoMode';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
@@ -243,6 +246,9 @@ export function AuthFilesPage() {
   const pageTransitionLayer = usePageTransitionLayer();
   const isCurrentLayer = pageTransitionLayer ? pageTransitionLayer.status === 'current' : true;
   const navigate = useNavigate();
+  const location = useLocation();
+  const compatibilityContext = readCompatibilityFileContext(location.state);
+  const compatibilityRootRef = useRef<HTMLDivElement>(null);
 
   const [filter, setFilter] = useState<'all' | string>('all');
   const [problemOnly, setProblemOnly] = useState(false);
@@ -1473,6 +1479,20 @@ export function AuthFilesPage() {
     });
     return map;
   }, [files]);
+  const compatibilityFile = resolveCompatibilityFileContext(
+    compatibilityContext, files, getAuthFileSelectionKey, isRuntimeOnlyAuthFile
+  );
+  const compatibilityFileVisible = Boolean(compatibilityFile && pageItems.some(
+    (file) => file.name === compatibilityFile.name &&
+      getAuthFileSelectionKey(file) === getAuthFileSelectionKey(compatibilityFile)
+  ));
+  const locateCompatibilityEditor = () => {
+    if (disableControls || loading || !isCurrentLayer) return;
+    focusCompatibilityFileEditor(
+      compatibilityContext, files, pageItems, getAuthFileSelectionKey,
+      isRuntimeOnlyAuthFile, compatibilityRootRef.current
+    );
+  };
   const selectedKeys = useMemo(() => Array.from(selectedFiles), [selectedFiles]);
   const selectedFileNames = useMemo(
     () =>
@@ -1777,8 +1797,20 @@ export function AuthFilesPage() {
   })();
 
   return (
-    <div className={styles.container}>
+    <div className={styles.container} ref={compatibilityRootRef}>
       <section className={styles.authFilesShell}>
+        {compatibilityContext ? (
+          <CompatibilityFileNotice
+            fileName={compatibilityFile?.name ?? null}
+            visible={compatibilityFileVisible}
+            disabled={disableControls || loading}
+            onLocate={locateCompatibilityEditor}
+            onReturn={() => {
+              const path = isDemoMode() ? ensureRouteBasePathname('/accounts') : '/accounts';
+              navigate(`${path}${compatibilityContext.returnSearch}`);
+            }}
+          />
+        ) : null}
         {error && <div className={styles.errorBox}>{error}</div>}
 
         <div className={styles.filterSection}>
