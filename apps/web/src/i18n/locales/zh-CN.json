@@ -1388,6 +1388,7 @@
     "proxy_url_missing_marker": "缺少 proxy_url：该账号在设置住宅代理前不可用，否则请求会直连暴露你的真实 IP。",
     "account_settings_modal_title": "账号设置 · {{name}}",
     "quota_refresh_success": "已刷新 \"{{name}}\" 的额度",
+    "quota_refresh_unavailable": "当前订阅没有已获授权的公开额度接口。已保存的额度继续显示，并保留原观测时间。",
     "quota_refresh_failed": "刷新 \"{{name}}\" 的额度失败：{{message}}",
     "quota_cooldown_badge": "冷却至 {{recoverAt}}",
     "quota_cooldown_badge_title": "此账号因额度用完被 CPAMP 临时停用，预计 {{recoverAt}} 自动恢复；这不是你手动停用的状态。来源：{{owner}}。",

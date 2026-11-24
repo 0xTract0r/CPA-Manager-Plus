@@ -42,6 +42,8 @@ export interface CoreQuotaRefreshPolicy {
 }
 
 export interface CoreQuotaSnapshotsResponse {
+  supported?: boolean;
+  error?: string;
   generated_at?: string;
   last_refreshed_at?: string;
   next_refresh_at?: string;

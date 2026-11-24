@@ -1388,6 +1388,7 @@
     "proxy_url_missing_marker": "Missing proxy_url: this account is unavailable until a residential proxy is set, otherwise requests would expose your real IP.",
     "account_settings_modal_title": "Account settings · {{name}}",
     "quota_refresh_success": "Quota refreshed for \"{{name}}\"",
+    "quota_refresh_unavailable": "This subscription has no authorized public quota API. Previously saved figures keep their original timestamp.",
     "quota_refresh_failed": "Failed to refresh quota for \"{{name}}\": {{message}}",
     "quota_cooldown_badge": "Cooldown until {{recoverAt}}",
     "quota_cooldown_badge_title": "This account was temporarily disabled by CPAMP because quota ran out. It should recover automatically at {{recoverAt}}; this is not a manual disable. Source: {{owner}}.",

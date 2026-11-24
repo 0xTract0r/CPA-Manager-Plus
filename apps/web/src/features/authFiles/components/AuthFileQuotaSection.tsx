@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -10,14 +10,15 @@ import {
   XAI_CONFIG
 } from '@/components/quota';
 import { useNotificationStore, useQuotaStore } from '@/stores';
-import type { AuthFileItem } from '@/types';
+import type { ApiError, AuthFileItem, ClaudeQuotaState } from '@/types';
 import { createStatusError, getStatusFromError } from '@/utils/quota';
 import {
   buildCoreQuotaSnapshotLookup,
   buildObservedClaudeQuotaStateFromCoreSnapshot,
   getCoreQuotaSnapshotForAuthFile
 } from '@/utils/quota/coreQuotaSnapshots';
-import { quotaSnapshotsApi } from '@/services/api/quotaSnapshots';
+import { quotaSnapshotsApi, type CoreQuotaSnapshotsResponse } from '@/services/api/quotaSnapshots';
+import { buildQuotaCredentialIdentity } from '@/utils/quota/credentialScope';
 import {
   isRuntimeOnlyAuthFile,
   resolveQuotaErrorMessage,
@@ -26,15 +27,32 @@ import {
 import { QuotaProgressBar } from '@/features/authFiles/components/QuotaProgressBar';
 import styles from '@/features/authFiles/AuthFilesPage.module.scss';
 
-/**
- * Claude 配额卡片手动刷新：只读 core `/quota/refresh` + `/quota/snapshots`，
- * 不再直打上游 CLAUDE_USAGE_URL（避免上游限流触发 503，也让手动刷新复用 core
- * 的持久快照体系而不是绕开它）。
- */
+const getStoredClaudeQuota = (
+  response: CoreQuotaSnapshotsResponse,
+  file: AuthFileItem,
+  t: TFunction,
+  allowSavedOnError = false
+) => {
+  const lookup = buildCoreQuotaSnapshotLookup(response.entries ?? []);
+  const entry = getCoreQuotaSnapshotForAuthFile(lookup, file);
+  if (!allowSavedOnError && entry?.status === 'error') {
+    throw createStatusError(entry.error || t('claude_quota.empty_windows'), 502);
+  }
+  const state = buildObservedClaudeQuotaStateFromCoreSnapshot(file, entry, t);
+  return state && { ...state, ...buildQuotaCredentialIdentity(file) };
+};
+
+const readQuotaRefreshResponse = (error: unknown): CoreQuotaSnapshotsResponse | undefined => {
+  const data = (error as ApiError | null)?.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const response = data as CoreQuotaSnapshotsResponse;
+  return { ...response, entries: Array.isArray(response.entries) ? response.entries : [] };
+};
+
 const refreshClaudeQuotaFromCoreSnapshot = async (
   file: AuthFileItem,
   t: TFunction
-): Promise<unknown> => {
+): Promise<ClaudeQuotaState> => {
   const authId =
     typeof file['auth_id'] === 'string' && file['auth_id'].trim() ? file['auth_id'] : undefined;
   const name = typeof file.name === 'string' && file.name.trim() ? file.name : undefined;
@@ -44,19 +62,11 @@ const refreshClaudeQuotaFromCoreSnapshot = async (
     name,
     provider: 'claude'
   });
-  const lookup = buildCoreQuotaSnapshotLookup(response.entries ?? []);
-  const entry = getCoreQuotaSnapshotForAuthFile(lookup, file);
-  if (!entry) {
-    throw createStatusError(t('claude_quota.empty_windows'));
+  if (response.supported === false) {
+    throw Object.assign(createStatusError(response.error || t('auth_files.quota_refresh_unavailable'), 501), { data: response });
   }
-  if (entry.status === 'error') {
-    throw createStatusError(entry.error || t('claude_quota.empty_windows'), 502);
-  }
-
-  const state = buildObservedClaudeQuotaStateFromCoreSnapshot(file, entry, t);
-  if (!state) {
-    throw createStatusError(entry.error || t('claude_quota.empty_windows'));
-  }
+  const state = getStoredClaudeQuota(response, file, t);
+  if (!state) throw createStatusError(t('claude_quota.empty_windows'));
   return state;
 };
 
@@ -100,6 +110,8 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
   const showNotification = useNotificationStore((state) => state.showNotification);
   const config = getQuotaConfig(quotaType) as unknown as InlineQuotaConfig;
   const storeKey = getQuotaStoreKey(config, file);
+  const [unavailableStoreKey, setUnavailableStoreKey] = useState<string | null>(null);
+  const refreshUnavailable = quotaType === 'claude' && unavailableStoreKey === storeKey;
 
   const storedQuota = useQuotaStore((state) => {
     if (quotaType === 'antigravity') return state.antigravityQuota[storeKey] as QuotaState;
@@ -121,11 +133,12 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
   });
 
   const refreshQuotaForFile = useCallback(async () => {
-    if (disableControls) return;
+    if (disableControls || refreshUnavailable) return;
     if (isRuntimeOnlyAuthFile(file)) return;
     if (file.disabled) return;
     if (quota?.status === 'loading') return;
     const previousQuota = quota;
+    const previousDisplayQuota = quotaOverride ?? quota;
 
     updateQuotaState((prev: Record<string, unknown>) => ({
       ...prev,
@@ -133,20 +146,29 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
     }));
 
     try {
-      // Claude 卡片手动刷新只读 core 配额快照体系（先请求 core 侧刷新再重读快照），
-      // 不经浏览器直打上游 CLAUDE_USAGE_URL；其余 provider 暂维持既有 fetchQuota 路径。
       const data =
         quotaType === 'claude'
           ? await refreshClaudeQuotaFromCoreSnapshot(file, t)
           : await config.fetchQuota(file, t);
       updateQuotaState((prev: Record<string, unknown>) => ({
         ...prev,
-        [storeKey]: config.buildSuccessState(data, file)
+        [storeKey]: quotaType === 'claude' ? data : config.buildSuccessState(data, file)
       }));
       showNotification(t('auth_files.quota_refresh_success', { name: file.name }), 'success');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t('common.unknown_error');
       const status = getStatusFromError(err);
+      const rejected = readQuotaRefreshResponse(err);
+      if (quotaType === 'claude' && (rejected?.supported === false || status === 501 || status === 401 || status === 403)) {
+        const storedSnapshot = rejected ? getStoredClaudeQuota(rejected, file, t, true) : undefined;
+        const preservedQuota = previousDisplayQuota?.status === 'success'
+          ? previousDisplayQuota
+          : storedSnapshot ?? previousQuota;
+        updateQuotaState((prev: Record<string, unknown>) => ({ ...prev, [storeKey]: preservedQuota }));
+        setUnavailableStoreKey(storeKey);
+        showNotification(t('auth_files.quota_refresh_unavailable'), 'warning');
+        return;
+      }
       updateQuotaState((prev: Record<string, unknown>) => ({
         ...prev,
         [storeKey]: config.buildFailureState
@@ -155,11 +177,11 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
       }));
       showNotification(t('auth_files.quota_refresh_failed', { name: file.name, message }), 'error');
     }
-  }, [config, disableControls, file, quota, quotaType, showNotification, storeKey, t, updateQuotaState]);
+  }, [config, disableControls, file, quota, quotaOverride, quotaType, refreshUnavailable, showNotification, storeKey, t, updateQuotaState]);
 
-  const displayQuota = quotaOverride === undefined ? quota : (quotaOverride ?? undefined);
+  const displayQuota = quotaOverride === undefined || (quotaOverride === null && refreshUnavailable) ? quota : (quotaOverride ?? undefined);
   const quotaStatus = displayQuota?.status ?? 'idle';
-  const canRefreshQuota = !disableControls && !file.disabled;
+  const canRefreshQuota = !disableControls && !file.disabled && !refreshUnavailable;
   const quotaErrorMessage = resolveQuotaErrorMessage(
     t,
     displayQuota?.errorStatus,
@@ -168,9 +190,14 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
 
   return (
     <div className={styles.quotaSection}>
+      {refreshUnavailable && (
+        <div role="status" className={styles.quotaMessage}>
+          {t('auth_files.quota_refresh_unavailable')}
+        </div>
+      )}
       {quotaStatus === 'loading' ? (
         <div className={styles.quotaMessage}>{t(`${config.i18nPrefix}.loading`)}</div>
-      ) : quotaStatus === 'idle' ? (
+      ) : quotaStatus === 'idle' ? (refreshUnavailable ? null : (
         <button
           type="button"
           className={`${styles.quotaMessage} ${styles.quotaMessageAction}`}
@@ -179,7 +206,7 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
         >
           {t(`${config.i18nPrefix}.idle`)}
         </button>
-      ) : quotaStatus === 'error' ? (
+      )) : quotaStatus === 'error' ? (
         <div className={styles.quotaError}>
           {t(`${config.i18nPrefix}.load_failed`, {
             message: quotaErrorMessage

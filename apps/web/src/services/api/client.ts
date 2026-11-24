@@ -28,9 +28,9 @@ import { isDemoMode } from '@/features/demo/demoMode';
  *
  * 经核对 core 后端（gitlink 9c295240）：仅 POST /auth-files/test-message 会把上游
  * 401 透传成自身 HTTP 401；同类按账号名请求的管理端点（/auth-files/refresh-status
- * 恒 200 包 body、/auth-files/models 只读本地不打上游、account-settings /
+ * 只有带显式凭证错误标记时区分上游 401、/auth-files/models 只读本地、account-settings /
  * quota/refresh / provider-tls-probe / oauth-callback / *-auth-url / get-auth-status
- * 均返回 200 或本地业务码）都不透传上游 401，因此不加入本白名单。
+ * 均沿用各自的本地业务码）。
  */
 const ACCOUNT_LEVEL_PROBE_PATHS = ['/auth-files/test-message'];
 
@@ -253,7 +253,14 @@ class ApiClient {
       // 401 未授权 - 触发登出事件。
       // 但账号级探测端点（如测试发送消息）的 401 来自「被测账号」上游认证失败，
       // 不代表管理会话过期，跳过全局登出，交由发起页面就地处理错误。
-      if (error.response?.status === 401 && !isAccountLevelProbeUrl(error.config?.url) && this.requestTargetsCurrentConfig(error.config)) {
+      const isCredentialRefreshFailure =
+        error.config?.url?.split('?')[0] === '/auth-files/refresh-status' && responseRecord?.credential_error === true;
+      if (
+        error.response?.status === 401 &&
+        !isAccountLevelProbeUrl(error.config?.url) &&
+        !isCredentialRefreshFailure &&
+        this.requestTargetsCurrentConfig(error.config)
+      ) {
         window.dispatchEvent(new Event('unauthorized'));
       }
 

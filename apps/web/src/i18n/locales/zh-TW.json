@@ -1388,6 +1388,7 @@
     "proxy_url_missing_marker": "缺少 proxy_url：該帳號在設定住宅代理前不可用，否則請求會直連暴露你的真實 IP。",
     "account_settings_modal_title": "帳號設定 · {{name}}",
     "quota_refresh_success": "已重新整理「{{name}}」的配額",
+    "quota_refresh_unavailable": "目前訂閱沒有已獲授權的公開額度介面。已儲存的額度仍會顯示，並保留原觀測時間。",
     "quota_refresh_failed": "重新整理「{{name}}」的配額失敗：{{message}}",
     "quota_cooldown_badge": "冷卻至 {{recoverAt}}",
     "quota_cooldown_badge_title": "此帳號因額度用完被 CPAMP 暫時停用，預計 {{recoverAt}} 自動恢復；這不是你手動停用的狀態。來源：{{owner}}。",

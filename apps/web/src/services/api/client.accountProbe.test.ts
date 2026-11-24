@@ -115,6 +115,19 @@ describe('apiClient 401 unauthorized dispatch whitelist', () => {
     expect(dispatchedEventTypes).not.toContain('unauthorized');
   });
 
+  it('keeps the management session when the selected credential refresh is rejected', async () => {
+    const error = makeAxiosError('/auth-files/refresh-status');
+    await runResponseErrorInterceptor({
+      ...error, response: { status: 401, data: { error: 'provider rejected the grant', credential_error: true } },
+    });
+    expect(dispatchEventSpy).not.toHaveBeenCalled();
+  });
+
+  it('dispatches unauthorized when the management session itself rejects a refresh-status request', async () => {
+    await runResponseErrorInterceptor(makeAxiosError('/auth-files/refresh-status'));
+    expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'unauthorized' }));
+  });
+
   it('still dispatches unauthorized for a normal management endpoint 401', async () => {
     await runResponseErrorInterceptor(makeAxiosError('/auth-files'));
 
