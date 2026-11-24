@@ -76,6 +76,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('react-router-dom', () => ({
+  useLocation: () => ({ pathname: '/auth-files', search: '', hash: '', state: null, key: 'test' }),
   useNavigate: () => mocks.navigate,
 }));
 

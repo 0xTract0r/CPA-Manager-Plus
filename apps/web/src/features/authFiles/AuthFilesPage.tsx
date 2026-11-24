@@ -267,6 +267,7 @@ export function AuthFilesPage() {
   const [viewMode, setViewMode] = useState<'diagram' | 'list'>('list');
   const [sortMode, setSortMode] = useState<AuthFilesSortMode>('default');
   const [batchActionBarVisible, setBatchActionBarVisible] = useState(false);
+  const showBatchActionBar = batchActionBarVisible && (pageTransitionLayer?.isCurrentLayer ?? true);
   const [uiStateHydrated, setUiStateHydrated] = useState(false);
   const [authJsonPasteOpen, setAuthJsonPasteOpen] = useState(false);
   const [pacingFileKey, setPacingFileKey] = useState<string | null>(null);
@@ -1664,7 +1665,7 @@ export function AuthFilesPage() {
       window.removeEventListener('resize', updatePadding);
       document.documentElement.style.removeProperty('--auth-files-action-bar-height');
     };
-  }, [batchActionBarVisible, selectionCount]);
+  }, [showBatchActionBar, selectionCount]);
 
   useEffect(() => {
     selectionCountRef.current = selectionCount;
@@ -1674,7 +1675,7 @@ export function AuthFilesPage() {
   }, [selectionCount]);
 
   useLayoutEffect(() => {
-    if (!batchActionBarVisible) return;
+    if (!showBatchActionBar) return;
     const currentCount = selectionCount;
     const previousCount = previousSelectionCountRef.current;
     const actionsEl = floatingBatchActionsRef.current;
@@ -1719,7 +1720,7 @@ export function AuthFilesPage() {
     }
 
     previousSelectionCountRef.current = currentCount;
-  }, [batchActionBarVisible, selectionCount]);
+  }, [showBatchActionBar, selectionCount]);
 
   useEffect(
     () => () => {
@@ -2293,7 +2294,7 @@ export function AuthFilesPage() {
         </div>
       </Modal>
 
-      {batchActionBarVisible && typeof document !== 'undefined'
+      {showBatchActionBar && typeof document !== 'undefined'
         ? createPortal(
             <div className={styles.batchActionContainer} ref={floatingBatchActionsRef}>
               <div className={styles.batchActionBar}>
