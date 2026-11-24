@@ -262,6 +262,7 @@ import {
   partitionOAuthRulePreviewRows,
 } from '@/features/accounts/model/oauthRulePreview';
 import { resolveAccountReauthAction } from '@/features/accounts/model/accountReauth';
+import { isGeminiCliCredential } from '@/features/authFiles/hooks/useAuthFilesReauth';
 import {
   beginAccountOAuthReauthSession,
   buildAccountOAuthReauthPath,
@@ -8609,7 +8610,7 @@ export function AccountsPage() {
     hideSideActions = false,
     isGridCard = false
   ) => {
-    const reauthButton = needsReauth ? (
+    const reauthButton = needsReauth && !isGeminiCliCredential(row.raw) ? (
       <Button
         variant="secondary"
         size="sm"
@@ -10052,6 +10053,8 @@ export function AccountsPage() {
     const rowEventsSummary = hasMatchingDetailEvents ? detailEventsSummary : null;
     const rowEventsRecentFailure = hasMatchingDetailEvents ? detailEventsRecentFailure : null;
     const rowEventsTotalCount = hasMatchingDetailEvents ? detailEventsTotalCount : 0;
+    const geminiCliReauthUnavailable =
+      !selectedRow.runtimeOnly && isGeminiCliCredential(selectedRow.raw);
     const detailView = buildAccountDetailViewModel(selectedRow, {
       t,
       recommendation: recommendationBySelectionKey.get(selectedRow.selectionKey) ?? null,
@@ -10289,7 +10292,11 @@ export function AccountsPage() {
         }
         footer={
           <div className={styles.drawerActions}>
-            {detailView.health.status === 'reauth' ? (
+            {geminiCliReauthUnavailable ? (
+              <span role="status">
+                {t('accounts.reauth_unsupported', { provider: 'Gemini CLI' })}
+              </span>
+            ) : detailView.health.status === 'reauth' ? (
               <Button
                 variant="primary"
                 onClick={() => handleReauthAccount(selectedRow.raw)}

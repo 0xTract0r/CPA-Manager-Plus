@@ -35,8 +35,6 @@ const AUTH_FILE_OAUTH_PROVIDER_MAP: Record<string, OAuthProvider> = {
   claude: 'anthropic',
   codex: 'codex',
   antigravity: 'antigravity',
-  gemini: 'gemini-cli',
-  'gemini-cli': 'gemini-cli',
   kimi: 'kimi',
   xai: 'xai',
   grok: 'xai',
@@ -48,7 +46,6 @@ const AUTH_FILE_CALLBACK_SUPPORTED_PROVIDERS: OAuthProvider[] = [
   'codex',
   'anthropic',
   'antigravity',
-  'gemini-cli',
   'xai',
 ];
 
@@ -77,10 +74,9 @@ const readProviderKey = (file: AuthFileItem): string => {
   return provider.toLowerCase();
 };
 
-const readGeminiProjectId = (file: AuthFileItem): string => {
-  const raw =
-    file.project_id ?? file.projectId ?? file.gemini_virtual_project ?? file.geminiVirtualProject;
-  return typeof raw === 'string' ? raw.trim() : '';
+export const isGeminiCliCredential = (file: AuthFileItem): boolean => {
+  const provider = readProviderKey(file);
+  return provider === 'gemini' || provider === 'gemini-cli';
 };
 
 export const resolveAuthFileOAuthProvider = (file: AuthFileItem): OAuthProvider | null => {
@@ -446,14 +442,9 @@ export function useAuthFilesReauth(options: UseAuthFilesReauthOptions) {
       }));
 
       try {
-        // gemini-cli 重认证需要 project_id 指向对应 GCP 项目；startAuth 内部只在
-        // provider === 'gemini-cli' 时使用它，传给其它 provider 会被忽略，安全。
-        const projectId =
-          provider === 'gemini-cli' ? readGeminiProjectId(file) || undefined : undefined;
         const response = await oauthApi.startAuth(provider, {
           ...attempt.scope,
           authName: file.name,
-          projectId,
         });
         if (!isCurrent()) return;
         attempt.state = response.state;
@@ -498,6 +489,7 @@ export function useAuthFilesReauth(options: UseAuthFilesReauthOptions) {
 
   const startReauth = useCallback(
     async (file: AuthFileItem) => {
+      if (isGeminiCliCredential(file)) return;
       const scope = currentScope();
       const generation = confirmationGeneration.current;
       showConfirmation({

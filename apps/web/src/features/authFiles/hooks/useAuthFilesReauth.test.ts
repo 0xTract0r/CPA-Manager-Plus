@@ -140,13 +140,14 @@ beforeEach(() => {
 describe('resolveAuthFileOAuthProvider', () => {
   it('maps known auth-file providers to their OAuth provider', () => {
     expect(resolveAuthFileOAuthProvider(buildFile({ type: 'claude' }))).toBe('anthropic');
-    expect(resolveAuthFileOAuthProvider(buildFile({ type: 'gemini' }))).toBe('gemini-cli');
     expect(resolveAuthFileOAuthProvider(buildFile({ type: 'xai' }))).toBe('xai');
     expect(resolveAuthFileOAuthProvider(buildFile({ type: 'codex' }))).toBe('codex');
     expect(resolveAuthFileOAuthProvider(buildFile({ provider: 'antigravity' }))).toBe('antigravity');
   });
 
-  it('returns null for non-OAuth providers', () => {
+  it('returns null for non-OAuth and unavailable Gemini CLI providers', () => {
+    expect(resolveAuthFileOAuthProvider(buildFile({ type: 'gemini' }))).toBeNull();
+    expect(resolveAuthFileOAuthProvider(buildFile({ provider: 'gemini-cli' }))).toBeNull();
     expect(resolveAuthFileOAuthProvider(buildFile({ type: 'aistudio' }))).toBeNull();
     expect(resolveAuthFileOAuthProvider(buildFile({ type: 'qwen' }))).toBeNull();
   });
@@ -155,12 +156,12 @@ describe('resolveAuthFileOAuthProvider', () => {
 describe('supportsAuthFileReauthCallback', () => {
   it('is true for providers that accept a manual callback URL', () => {
     expect(supportsAuthFileReauthCallback('anthropic')).toBe(true);
-    expect(supportsAuthFileReauthCallback('gemini-cli')).toBe(true);
     expect(supportsAuthFileReauthCallback('xai')).toBe(true);
   });
 
   it('is false for providers without callback support or when null', () => {
     expect(supportsAuthFileReauthCallback('kimi')).toBe(false);
+    expect(supportsAuthFileReauthCallback('gemini-cli')).toBe(false);
     expect(supportsAuthFileReauthCallback(null)).toBe(false);
   });
 });
@@ -182,7 +183,6 @@ describe('useAuthFilesReauth startReauth', () => {
     expect(mocks.startAuth).toHaveBeenCalledWith('anthropic', {
       ...mocks.scope,
       authName: 'claude-primary.json',
-      projectId: undefined,
     });
     const state = hook.getCurrent().reauthStates['claude-primary.json'];
     expect(state?.status).toBe('polling');
@@ -192,25 +192,16 @@ describe('useAuthFilesReauth startReauth', () => {
     hook.unmount();
   });
 
-  it('passes the gemini project_id when re-authenticating a gemini account', async () => {
+  it.each(['gemini', 'gemini-cli'])('does not start a retired %s reauth operation', (provider) => {
     const hook = mountHook();
-    const file = buildFile({
-      type: 'gemini',
-      name: 'gemini-work.json',
-      project_id: 'gcp-project-42',
-    });
 
     act(() => {
-      void hook.getCurrent().startReauth(file);
-    });
-    await runConfirmation();
-
-    expect(mocks.startAuth).toHaveBeenCalledWith('gemini-cli', {
-      ...mocks.scope,
-      authName: 'gemini-work.json',
-      projectId: 'gcp-project-42',
+      void hook.getCurrent().startReauth(buildFile({ provider, name: 'gemini-work.json' }));
     });
 
+    expect(mocks.showConfirmation).not.toHaveBeenCalled();
+    expect(mocks.startAuth).not.toHaveBeenCalled();
+    expect(hook.getCurrent().reauthStates).toEqual({});
     hook.unmount();
   });
 

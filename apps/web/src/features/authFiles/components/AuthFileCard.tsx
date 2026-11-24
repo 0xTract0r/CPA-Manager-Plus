@@ -55,6 +55,7 @@ import type { AntigravitySubscriptionState } from '@/features/authFiles/hooks/us
 import type { AuthFileCodexStatusBadge } from '@/features/authFiles/model/authFilesPageModel';
 import type { QuotaCooldownInfo } from '@/services/api/usageService';
 import {
+  isGeminiCliCredential,
   resolveAuthFileOAuthProvider,
   supportsAuthFileReauthCallback,
   type AuthFileReauthState,
@@ -710,6 +711,12 @@ export function AuthFileCard(props: AuthFileCardProps) {
               </div>
             )}
           </div>
+
+          {!isRuntimeOnly && isGeminiCliCredential(file) && (
+            <p role="status">
+              {t('accounts.reauth_unsupported', { provider: 'Gemini CLI' })}
+            </p>
+          )}
 
           {canReauthenticate &&
             (reauthState?.status === 'polling' ||
