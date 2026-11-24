@@ -4529,6 +4529,8 @@
     "refresh_now": "Refresh now"
   },
   "codex_reauth": {
+    "connection_rejected": "The connection for the selected credential is unavailable. Check its configured connection and try again.",
+    "request_rejected": "The re-login request was rejected. Check the selected credential and try again.",
     "target_missing": "The selected credential is missing or has changed. Reload the credential list and select it again.",
     "target_unconfirmed": "The server did not confirm the selected credential. No authorization link was opened.",
     "callback_wrong_attempt": "This callback belongs to another attempt. Paste the callback for the current link.",

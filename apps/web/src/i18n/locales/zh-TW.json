@@ -4525,6 +4525,8 @@
     "refresh_now": "立即重新整理"
   },
   "codex_reauth": {
+    "connection_rejected": "所選憑證的連線無法使用，請檢查其連線設定後重試。",
+    "request_rejected": "重新登入要求遭拒，請檢查所選憑證後重試。",
     "target_missing": "選取的憑證已刪除、重新命名或變更。請重新整理憑證清單並再次選取。",
     "target_unconfirmed": "伺服器未確認選取的憑證，授權連結未啟用。",
     "callback_wrong_attempt": "這個回呼與目前的工作階段不符，請貼上目前連結對應的回呼位址。",

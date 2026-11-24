@@ -4526,6 +4526,8 @@
     "refresh_now": "立即刷新"
   },
   "codex_reauth": {
+    "connection_rejected": "所选凭证的连接不可用，请检查其连接配置后重试。",
+    "request_rejected": "重新登录请求被拒绝，请检查所选凭证后重试。",
     "target_missing": "选中的凭证已删除、改名或发生变化。请刷新凭证列表后重新选择。",
     "target_unconfirmed": "服务端未确认选中的凭证，授权链接未启用。",
     "callback_wrong_attempt": "该回调与当前会话不匹配，请粘贴当前链接对应的回调地址。",

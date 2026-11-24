@@ -305,9 +305,23 @@ export function CodexReauthDialog({
       } catch (err: unknown) {
         if (!isCurrentOperation(operationGeneration, operationContext)) return;
         const errorStatus = getErrorStatus(err);
-        const message = errorStatus === 404 || errorStatus === 409
-          ? t('codex_reauth.target_missing')
-          : getErrorMessage(err) || t('codex_reauth.error');
+        const detail = getErrorMessage(err);
+        let message = detail || t('codex_reauth.error');
+        if (errorStatus === 404 || errorStatus === 409) {
+          message = t('codex_reauth.target_missing');
+        } else if (errorStatus === 400) {
+          const reason = detail.toLowerCase();
+          if (
+            reason.includes('target not found') ||
+            reason.includes('must reference a codex auth file')
+          ) {
+            message = t('codex_reauth.target_missing');
+          } else if (reason.includes('proxy_url')) {
+            message = t('codex_reauth.connection_rejected');
+          } else {
+            message = t('codex_reauth.request_rejected');
+          }
+        }
         setStatus('error');
         setError(message);
         showNotification(message, 'error');

@@ -762,6 +762,53 @@ describe('CodexReauthDialog connection lifecycle', () => {
 
     act(() => renderer.unmount());
   });
+  it.each([
+    [
+      400,
+      'auth_name target has no usable proxy_url (private-fixture)',
+      'codex_reauth.connection_rejected',
+    ],
+    [400, 'auth_name target not found (private-fixture)', 'codex_reauth.target_missing'],
+    [
+      400,
+      'auth_name must reference a codex auth file (private-fixture)',
+      'codex_reauth.target_missing',
+    ],
+    [400, 'invalid auth_name (private-fixture)', 'codex_reauth.request_rejected'],
+    [404, 'private-fixture', 'codex_reauth.target_missing'],
+    [409, 'private-fixture', 'codex_reauth.target_missing'],
+  ])(
+    'localizes a rejected targeted start with status %i and reason %s',
+    async (status, message, translation) => {
+      mocks.startAuth.mockRejectedValueOnce({ status, message });
+      const onSuccess = vi.fn();
+      let view!: ReactTestRenderer;
+      await act(async () => {
+        view = create(
+          <CodexReauthDialog
+            open
+            target={TARGET}
+            requestScope={REQUEST_SCOPE}
+            onClose={vi.fn()}
+            onSuccess={onSuccess}
+          />
+        );
+      });
+      await flushEffects();
+      expect(mocks.startAuth).toHaveBeenCalledExactlyOnceWith('codex', {
+        ...REQUEST_SCOPE,
+        authName: TARGET.fileName,
+      });
+      expect(mocks.showNotification).toHaveBeenCalledWith(translation, 'error');
+      expect(textContent(view.root)).toContain(translation);
+      expect(textContent(view.root)).not.toContain('private-fixture');
+      expect(findButton(view, 'codex_reauth.open_link').props.disabled).toBe(true);
+      expect(mocks.getAuthStatus).not.toHaveBeenCalled();
+      expect(onSuccess).not.toHaveBeenCalled();
+      act(() => view.unmount());
+    }
+  );
+
   it('does not request a link without a current credential', async () => {
     mocks.startAuth.mockClear();
     let view!: ReactTestRenderer;
