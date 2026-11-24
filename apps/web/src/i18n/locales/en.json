@@ -1613,7 +1613,7 @@
       "apply_temporary": "Apply for {{count}} min",
       "apply_fixed": "Apply persistent settings",
       "reset_draft": "Discard changes",
-      "local_preview_sources": "Local rehearsal: APUS-01, APUS-03, AC-13, AC-16 and their history are sanitized captures. Editable policies and subsequent AC-13/16 states are simulated. All other speed, warm-up, QA-* and local simulation accounts and histories are synthetic. Changes stay on this page and reset on reload. Dynamic counters come from local events; other card totals are not loaded. Captured at",
+
       "warmup_budget_title": "Warm-up and budget protection",
       "warmup_mature": "Reached the mature stage",
       "warmup_no_anchor": "Awaiting first production use",

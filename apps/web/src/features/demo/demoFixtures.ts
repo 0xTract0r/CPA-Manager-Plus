@@ -1,8 +1,4 @@
 import { resolveAuthFileInspectionDisplayAccount } from '@/utils/accountIdentity';
-export { DemoPacingControls } from './DemoPacingControls';
-import { isPacingFeedbackDemo, getPacingFeedbackFiles, getPacingFeedbackAnalytics, handlePacingFeedbackRequest, getPacingPreviewMeta, withPacingFeedbackConfig, getPacingStoryState, controlPacingStory } from './pacingFeedbackDemo';
-export { getPacingPreviewMeta, handlePacingFeedbackRequest, getPacingStoryState, controlPacingStory };
-import pacingFixtures from './pacingFixtures.json';
 import { demoPerformance, withDemoTelemetry } from '@/features/performance/demoPerformance';
 import type {
   AccountActionCandidate,
@@ -622,11 +618,11 @@ const demoScaleAuthFiles: AuthFileItem[] = Array.from({ length: 34 }, (_, index)
   const note = demoScaleNotes[index % demoScaleNotes.length];
   const email =
     index === 1
-      ? 'Ops.Owner+Blue@Accounts.Example.Test'
+      ? 'qa-credential-01@example.invalid'
       : `${provider}.pool+${sequence}@accounts.example.test`;
   return {
     // 生产导入中可能遇到“邮箱式文件名与账号邮箱不同”的旧数据；保留一条专门验证双邮箱都脱敏。
-    name: index === 33 ? 'archive.owner@example.test.json' : `${provider}-scaled-${sequence}.json`,
+    name: index === 33 ? 'qa-credential-02@example.invalid' : `${provider}-scaled-${sequence}.json`,
     type: provider,
     provider,
     authIndex: `${provider}-scaled-${sequence}`,
@@ -642,17 +638,6 @@ const demoScaleAuthFiles: AuthFileItem[] = Array.from({ length: 34 }, (_, index)
     failed: index % 9,
     ...(provider === 'claude'
       ? {
-          account_scheduling: {
-            subscription_tier: 'unknown',
-            tier_source: 'auto' as const,
-            rate_scale: 1,
-            anchor_candidates: {
-              last_activity_at: new Date(now() - (index + 2) * day).toISOString(),
-            },
-            sessions_total: index + 3,
-            sessions_active: index % 3,
-            sessions_closed: index + 3 - (index % 3),
-          },
         }
       : {}),
   };
@@ -994,9 +979,9 @@ const demoAuthFiles: AuthFilesResponse = {
         status: 'healthy',
         size: 4680,
         modified: now() - 90 * minute,
-        account_snapshot: 'fbcabcdef@vip.qq.com',
-        email: 'fbcabcdef@vip.qq.com',
-        account: 'fbcabcdef@vip.qq.com',
+        account_snapshot: 'qa-credential-03@example.invalid',
+        email: 'qa-credential-03@example.invalid',
+        account: 'qa-credential-03@example.invalid',
         label: 'codex',
         account_id: 'acct_codex_email',
         priority: 88,
@@ -1102,22 +1087,6 @@ const demoAuthFiles: AuthFilesResponse = {
         success: 1520,
         failed: 9,
         recent_requests: demoRecentRequests(10, { failureEvery: 10, surgeEvery: 8 }),
-        account_scheduling: {
-          subscription_tier: 'max_20x',
-          tier_source: 'auto',
-          rate_scale: 1,
-          warmup: { stage: 'mature', mature: true, age_days: 47 },
-          first_production_at: new Date(now() - 47 * day).toISOString(),
-          // 候选锚点齐全 → 首次投产控件展示「最近活动 / 首次认证 / 当前时间」三个
-          // 一键候选。用相对当前时间（不写死会过期的日期）。
-          anchor_candidates: {
-            last_activity_at: new Date(now() - 5 * day).toISOString(),
-            first_auth_at: new Date(now() - 8 * day).toISOString(),
-          },
-          sessions_total: 15,
-          sessions_active: 3,
-          sessions_closed: 12,
-        },
         account: 'Research Team',
         label: 'Claude Team',
         priority: 80,
@@ -1186,7 +1155,7 @@ const demoAuthFiles: AuthFilesResponse = {
         type: 'xai',
         provider: 'xai',
         authIndex: 'xai-ops-01',
-        email: 'oc0demo01@yijihwjw.com',
+        email: 'qa-credential-05@example.invalid',
         note: '运维控制台 · xAI',
         disabled: true,
         status: 'cooldown',
@@ -1196,8 +1165,8 @@ const demoAuthFiles: AuthFilesResponse = {
         failed: 4,
         id: 'xai-ops.json',
         statusMessage: 'Included free usage exhausted; automatic restore is scheduled',
-        account_snapshot: 'oc0demo01@yijihwjw.com',
-        account: 'oc0demo01@yijihwjw.com',
+        account_snapshot: 'qa-credential-05@example.invalid',
+        account: 'qa-credential-05@example.invalid',
         label: 'xai',
         priority: 45,
         recent_requests: demoRecentRequests(5, { failureEvery: 11 }),
@@ -1212,9 +1181,9 @@ const demoAuthFiles: AuthFilesResponse = {
         status: 'healthy',
         size: 3020,
         modified: now() - 5 * hour,
-        account_snapshot: 'oc1demo02@yijihwjw.com',
-        email: 'oc1demo02@yijihwjw.com',
-        account: 'oc1demo02@yijihwjw.com',
+        account_snapshot: 'qa-credential-06@example.invalid',
+        email: 'qa-credential-06@example.invalid',
+        account: 'qa-credential-06@example.invalid',
         label: 'xai',
         priority: 38,
         success: 188,
@@ -1273,21 +1242,6 @@ const demoAuthFiles: AuthFilesResponse = {
         success: 934,
         failed: 18,
         recent_requests: demoRecentRequests(7, { failureEvery: 8, failureSize: 2 }),
-        account_scheduling: {
-          subscription_tier: 'max_5x',
-          tier_source: 'auto',
-          rate_scale: 0.6,
-          warmup: { stage: 'ramp-2', mature: false, age_days: 4 },
-          first_production_at: new Date(now() - 4 * day).toISOString(),
-          // 只有「最近活动」候选（缺 first_auth_at）→ 首次投产控件只渲染「最近活动 /
-          // 当前时间」两个按钮，演示某候选缺失时该按钮优雅降级不渲染。
-          anchor_candidates: {
-            last_activity_at: new Date(now() - 5 * day).toISOString(),
-          },
-          sessions_total: 9,
-          sessions_active: 2,
-          sessions_closed: 7,
-        },
         account: 'Batch Research',
         label: 'Claude Batch',
         priority: 60,
@@ -1305,12 +1259,6 @@ const demoAuthFiles: AuthFilesResponse = {
         account: 'Overage Research',
         label: 'Claude Extra Usage',
         account_snapshot: 'Overage Research',
-        account_scheduling: {
-          subscription_tier: 'unknown',
-          tier_source: 'auto',
-          rate_scale: 1,
-          anchor_candidates: { last_activity_at: new Date(now() - 4 * hour).toISOString() },
-        },
         priority: 55,
         plan_type: 'pro',
         success: 612,
@@ -1448,7 +1396,7 @@ const demoAuthFiles: AuthFilesResponse = {
         provider: 'gemini',
         authIndex: 'gemini-prod-01',
         email: 'gemini.production@example.test',
-        note: 'Gemini 生产主账号',
+        note: 'Gemini 示例凭证',
         disabled: false,
         status: 'healthy',
         project_id: 'demo-gemini-prod',
@@ -1505,22 +1453,6 @@ const demoAuthFiles: AuthFilesResponse = {
           [3, 0],
         ]),
         // Demo 账号 C：Pro + 已成熟（warmup.mature=true → 不渲染养号徽标）+ 会话数。
-        account_scheduling: {
-          subscription_tier: 'pro',
-          tier_source: 'auto',
-          rate_scale: 1,
-          warmup: { stage: 'mature', mature: true, age_days: 33 },
-          first_production_at: new Date(now() - 33 * day).toISOString(),
-          // 候选锚点齐全 → 首次投产控件展示「最近活动 / 首次认证 / 当前时间」三个
-          // 一键候选。用相对当前时间（不写死会过期的日期）。
-          anchor_candidates: {
-            last_activity_at: new Date(now() - 5 * day).toISOString(),
-            first_auth_at: new Date(now() - 9 * day).toISOString(),
-          },
-          sessions_total: 6,
-          sessions_active: 1,
-          sessions_closed: 5,
-        },
       },
       {
         name: 'claude-default-04.json',
@@ -1555,22 +1487,6 @@ const demoAuthFiles: AuthFilesResponse = {
         ]),
         // Demo 账号 D：读不出档（subscription_tier 非已知枚举 → 前端归一为 unknown，
         // claude 账号仍渲染「套餐: 未知」而非留白）+ 养号中（mature=false）+ 会话数。
-        account_scheduling: {
-          subscription_tier: 'default_claude_ai',
-          tier_source: 'auto',
-          rate_scale: 1,
-          warmup: { stage: 'cold', mature: false, age_days: 1 },
-          first_production_at: new Date(now() - 1 * day).toISOString(),
-          // 候选锚点齐全 → 首次投产控件展示「最近活动 / 首次认证 / 当前时间」三个
-          // 一键候选（新号，用较近的相对当前时间，不写死会过期的日期）。
-          anchor_candidates: {
-            last_activity_at: new Date(now() - 2 * day).toISOString(),
-            first_auth_at: new Date(now() - 3 * day).toISOString(),
-          },
-          sessions_total: 4,
-          sessions_active: 1,
-          sessions_closed: 3,
-        },
       },
       {
         name: 'gemini-batch-02.json',
@@ -2522,7 +2438,7 @@ const buildMonitoringAnalytics = (
     {
       // xAI email identity: primary masked email, secondary "xai".
       id: 'acct_ops_console',
-      account_snapshot: 'oc0demo01@yijihwjw.com',
+      account_snapshot: 'qa-credential-05@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       auth_indices: ['xai-ops-01'],
@@ -2540,7 +2456,7 @@ const buildMonitoringAnalytics = (
     },
     {
       id: 'acct_xai_email_user',
-      account_snapshot: 'oc1demo02@yijihwjw.com',
+      account_snapshot: 'qa-credential-06@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       auth_indices: ['xai-email-user-01'],
@@ -2559,7 +2475,7 @@ const buildMonitoringAnalytics = (
     {
       // Codex email identity: primary masked email, secondary "codex".
       id: 'acct_codex_email_user',
-      account_snapshot: 'fbcabcdef@vip.qq.com',
+      account_snapshot: 'qa-credential-03@example.invalid',
       auth_label_snapshot: 'codex',
       auth_provider_snapshot: 'codex',
       auth_indices: ['codex-email-user-01'],
@@ -3026,7 +2942,7 @@ const buildMonitoringAnalytics = (
       auth_index: 'xai-ops-01',
       source: 'ops',
       source_hash: 'src_xai_ops',
-      account_snapshot: 'oc0demo01@yijihwjw.com',
+      account_snapshot: 'qa-credential-05@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       calls: 860,
@@ -3043,7 +2959,7 @@ const buildMonitoringAnalytics = (
       auth_index: 'xai-email-user-01',
       source: 'ops',
       source_hash: 'src_xai_email_user',
-      account_snapshot: 'oc1demo02@yijihwjw.com',
+      account_snapshot: 'qa-credential-06@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       calls: 520,
@@ -3060,7 +2976,7 @@ const buildMonitoringAnalytics = (
       auth_index: 'codex-email-user-01',
       source: 'team',
       source_hash: 'src_codex_email_user',
-      account_snapshot: 'fbcabcdef@vip.qq.com',
+      account_snapshot: 'qa-credential-03@example.invalid',
       auth_label_snapshot: 'codex',
       auth_provider_snapshot: 'codex',
       calls: 980,
@@ -3608,7 +3524,7 @@ const buildMonitoringAnalytics = (
     {
       id: 'hash_xai_ops',
       api_key_hash: 'hash_xai_ops',
-      account_snapshot: 'oc0demo01@yijihwjw.com',
+      account_snapshot: 'qa-credential-05@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       auth_indices: ['xai-ops-01'],
@@ -3625,7 +3541,7 @@ const buildMonitoringAnalytics = (
     {
       id: 'hash_xai_email_user',
       api_key_hash: 'hash_xai_email_user',
-      account_snapshot: 'oc1demo02@yijihwjw.com',
+      account_snapshot: 'qa-credential-06@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       auth_indices: ['xai-email-user-01'],
@@ -3642,7 +3558,7 @@ const buildMonitoringAnalytics = (
     {
       id: 'hash_codex_email_user',
       api_key_hash: 'hash_codex_email_user',
-      account_snapshot: 'fbcabcdef@vip.qq.com',
+      account_snapshot: 'qa-credential-03@example.invalid',
       auth_label_snapshot: 'codex',
       auth_provider_snapshot: 'codex',
       auth_indices: ['codex-email-user-01'],
@@ -4284,7 +4200,7 @@ const buildMonitoringAnalytics = (
       apiKeyHash: 'hash_xai_ops',
       authIndex: 'xai-ops-01',
       authFile: 'xai-ops.json',
-      account: 'oc0demo01@yijihwjw.com',
+      account: 'qa-credential-05@example.invalid',
       label: 'xai',
       provider: 'xai',
       source: 'ops',
@@ -4388,7 +4304,7 @@ const buildMonitoringAnalytics = (
       apiKeyHash: 'hash_xai_email_user',
       authIndex: 'xai-email-user-01',
       authFile: 'xai-email-user.json',
-      account: 'oc1demo02@yijihwjw.com',
+      account: 'qa-credential-06@example.invalid',
       label: 'xai',
       provider: 'xai',
       source: 'ops',
@@ -4414,7 +4330,7 @@ const buildMonitoringAnalytics = (
       apiKeyHash: 'hash_codex_email_user',
       authIndex: 'codex-email-user-01',
       authFile: 'codex-email-user.json',
-      account: 'fbcabcdef@vip.qq.com',
+      account: 'qa-credential-03@example.invalid',
       label: 'codex',
       provider: 'codex',
       source: 'team',
@@ -4494,10 +4410,10 @@ const buildMonitoringAnalytics = (
       apiKeyHash: 'hash_claude_longname',
       authIndex: 'claude-longname-01',
       authFile: 'observability-owner-production.json',
-      account: 'observability.owner+production@platform-monitoring.example.internal',
+      account: 'qa-credential-04@example.invalid',
       label: 'Observability Production Owner',
       provider: 'claude',
-      source: 'observability.owner+production@platform-monitoring.example.internal',
+      source: 'qa-credential-04@example.invalid',
       sourceHash: 'src_claude_longname',
       endpoint: '/v1/messages',
       executor: 'batch',
@@ -4644,7 +4560,7 @@ const buildMonitoringAnalytics = (
     source: 'ops',
     source_hash: 'src_xai_ops',
     api_key_hash: 'hash_xai_ops',
-    account_snapshot: 'oc0demo01@yijihwjw.com',
+    account_snapshot: 'qa-credential-05@example.invalid',
     auth_label_snapshot: 'xai',
     auth_provider_snapshot: 'xai',
     resolved_model: 'grok-4.5-build-free',
@@ -4723,7 +4639,7 @@ const buildMonitoringAnalytics = (
     source: 'ops',
     source_hash: 'src_xai_email_user',
     api_key_hash: 'hash_xai_email_user',
-    account_snapshot: 'oc1demo02@yijihwjw.com',
+    account_snapshot: 'qa-credential-06@example.invalid',
     auth_label_snapshot: 'xai',
     auth_provider_snapshot: 'xai',
     resolved_model: 'grok-4.5',
@@ -5408,7 +5324,7 @@ const buildDemoInspectionResults = (baseNow: number): CodexInspectionResult[] =>
     runId: 1001,
     accountKey: 'codex-email-user-01',
     fileName: 'codex-email-user.json',
-    displayAccount: 'fbcabcdef@vip.qq.com',
+    displayAccount: 'qa-credential-03@example.invalid',
     authIndex: 'codex-email-user-01',
     accountId: 'acct_codex_email',
     provider: 'codex',
@@ -5563,7 +5479,7 @@ const buildDemoInspectionResults = (baseNow: number): CodexInspectionResult[] =>
     runId: 1001,
     accountKey: 'xai-ops-01',
     fileName: 'xai-ops.json',
-    displayAccount: 'oc0demo01@yijihwjw.com',
+    displayAccount: 'qa-credential-05@example.invalid',
     authIndex: 'xai-ops-01',
     provider: 'xai',
     disabled: true,
@@ -5601,7 +5517,7 @@ const buildDemoInspectionResults = (baseNow: number): CodexInspectionResult[] =>
     runId: 1001,
     accountKey: 'xai-email-user-01',
     fileName: 'xai-email-user.json',
-    displayAccount: 'oc1demo02@yijihwjw.com',
+    displayAccount: 'qa-credential-06@example.invalid',
     authIndex: 'xai-email-user-01',
     provider: 'xai',
     disabled: false,
@@ -6273,52 +6189,10 @@ const buildDemoAccountHistoryIndex = (baseNow = now()): Map<string, DemoAccountH
   return result;
 };
 
-export const getDemoRawConfig = () => withPacingFeedbackConfig(clone(initialRawConfig));
+export const getDemoRawConfig = () => clone(initialRawConfig);
 export const getDemoProviderModels = () => clone(demoProviderModels);
 export const getDemoAuthFiles = (): AuthFilesResponse => {
-  if (isPacingFeedbackDemo()) return getPacingFeedbackFiles();
-  // 独立 UI 验收样本仅进入 demo/test 构建，由内存 handler 返回，无模型请求。
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('pacing-fixtures') === '1')
-      return clone({ files: pacingFixtures.files }) as AuthFilesResponse;
-    if (params.get('pacing-fixtures') === 'boundary') {
-      const files = clone(pacingFixtures.boundary_files) as AuthFileItem[];
-      if (params.get('pacing-revision') === '2') {
-        files[1].account_scheduling!.warmup_traffic_pacing!.request_balance = 2.019;
-        files.reverse();
-      }
-      return { files } as AuthFilesResponse;
-    }
-  }
   const response = clone(demoAuthFiles);
-  if (import.meta.env.DEV && import.meta.env.VITE_FAST_IMPACT_PREVIEW_URL) {
-    response.files.unshift(
-      ...[
-        {
-          name: 'production-samples.json',
-          note: '生产留存样本（脱敏）',
-          authIndex: 'preview-production',
-          auth_index: 'preview-production',
-          provider: 'codex',
-          type: 'codex',
-          status: 'healthy',
-          account_settings: { fast: false } as AuthFileItem['account_settings'],
-        },
-        {
-          name: 'synthetic-samples.json',
-          note: '合成验收样本（非生产）',
-          authIndex: 'preview-synthetic',
-          auth_index: 'preview-synthetic',
-          provider: 'codex',
-          type: 'codex',
-          status: 'healthy',
-          account_settings: { fast: true } as AuthFileItem['account_settings'],
-        },
-      ]
-    );
-    response.total = response.files.length;
-  }
   response.total = response.files.length;
   if (!demoCodexUpgradeCompletedAt) return response;
   const upgradeCompletedAtMs = Date.parse(demoCodexUpgradeCompletedAt);
@@ -6426,7 +6300,7 @@ const filterDemoMonitoringAnalyticsByCredential = (
 };
 
 export const getDemoMonitoringAnalytics = (request?: MonitoringAnalyticsRequest) =>
-  isPacingFeedbackDemo() ? getPacingFeedbackAnalytics(request) : clone(
+  clone(
     filterDemoMonitoringAnalyticsByCredential(buildMonitoringAnalytics(undefined, request), request)
   );
 export const getDemoAccountHistory = (
@@ -7494,7 +7368,7 @@ export const getDemoHeaderSnapshots = (): UsageHeaderSnapshotsResponse => ({
       timestamp_ms: now() - minute,
       auth_file_snapshot: 'xai-ops.json',
       auth_index: 'xai-ops-01',
-      account_snapshot: 'oc0demo01@yijihwjw.com',
+      account_snapshot: 'qa-credential-05@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       source: 'ops',
@@ -7552,7 +7426,7 @@ export const getDemoHeaderSnapshots = (): UsageHeaderSnapshotsResponse => ({
       timestamp_ms: now() - 3 * minute,
       auth_file_snapshot: 'xai-email-user.json',
       auth_index: 'xai-email-user-01',
-      account_snapshot: 'oc1demo02@yijihwjw.com',
+      account_snapshot: 'qa-credential-06@example.invalid',
       auth_label_snapshot: 'xai',
       auth_provider_snapshot: 'xai',
       source: 'ops',
@@ -7589,7 +7463,7 @@ export const getDemoHeaderSnapshots = (): UsageHeaderSnapshotsResponse => ({
 });
 
 // 积分余额序列演示（只读 credits-history）：
-// - codex-scaled-16：生产真实形态，周额度用满后约 17 小时用掉 3,220，预测「够用」；
+// An independent fictional credits series for the display.
 // - codex-scaled-06：消耗快、余额少，预测「可能不够」并给出用完时间；
 // - codex-scaled-11：判断不出用满时刻（全为未用满点）→「近 N 小时」，预测「偏紧」。
 const demoCreditsSeries = (spanHours: number, balances: number[], exhaustedFromIndex: number) =>
@@ -7615,16 +7489,7 @@ export const getDemoCreditsHistory = () => ({
       quota_reset_at_ms: now() + 387_720 * 1000,
       unlimited: false,
       last_seen_ms: now() - 5 * minute,
-      points: [
-        { timestamp_ms: now() - 19 * hour, balance: 59897.48, quota_exhausted: false },
-        { timestamp_ms: now() - 17 * hour, balance: 59897.48, quota_exhausted: true },
-        { timestamp_ms: now() - 15.6 * hour, balance: 59513, quota_exhausted: true },
-        { timestamp_ms: now() - 13.6 * hour, balance: 58719, quota_exhausted: true },
-        { timestamp_ms: now() - 9.6 * hour, balance: 58175, quota_exhausted: true },
-        { timestamp_ms: now() - 5.6 * hour, balance: 57707, quota_exhausted: true },
-        { timestamp_ms: now() - 1.6 * hour, balance: 56812, quota_exhausted: true },
-        { timestamp_ms: now() - 5 * minute, balance: 56677, quota_exhausted: true },
-      ],
+      points: demoCreditsSeries(42, [900, 820, 760, 690, 610, 550, 470], 2),
     },
     {
       account_key: 'codex-scaled-06.json::codex-scaled-06',
@@ -7966,13 +7831,13 @@ const demoCodexCreditsByAuthIndex: Record<
   },
   'codex-scaled-16': {
     weeklyUsedPercent: 100,
-    // 与生产形态一致：用满后余额降到 56,677，距周重置约 107.7 小时（11-14 17:35 → 11-19 05:18）。
+    // Fictional balance for the demo credits display.
     weeklyResetAfterSeconds: 387_720,
     credits: {
       has_credits: true,
       unlimited: false,
       overage_limit_reached: false,
-      balance: '56677.3105000000',
+      balance: '8600',
     },
   },
   'codex-scaled-21': {

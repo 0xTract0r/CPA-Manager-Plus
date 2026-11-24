@@ -1613,7 +1613,7 @@
       "apply_temporary": "套用 {{count}} 分鐘",
       "apply_fixed": "套用長期設定",
       "reset_draft": "取消本次修改",
-      "local_preview_sources": "本地演練：APUS-01、APUS-03、AC-13、AC-16及其歷史來自去識別採樣；AC-13/16可編輯策略和後續狀態為模擬。其餘速度演示、養號演示、QA-*與本地模擬帳號及歷史均為合成。操作僅儲存在本頁，重新整理重設；動態帳號計數來自本地事件，其他卡片總計未載入。採樣時間",
+
       "warmup_budget_title": "養號週期與額度保護",
       "warmup_mature": "已達曲線成熟階段",
       "warmup_no_anchor": "待首次投產，尚未開始計齡",

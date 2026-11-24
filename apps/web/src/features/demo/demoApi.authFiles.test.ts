@@ -33,6 +33,35 @@ describe('auth file credential refresh demo API', () => {
     vi.useRealTimers();
   });
 
+  it('edits ordinary settings on the selected fictional credential only', async () => {
+    const read = (name: string) => handleDemoApiRequest(
+      'get', '/auth-files/account-settings', undefined, { params: { name } }
+    );
+    const before = await handleDemoApiRequest<AuthFilesResponse>('get', '/auth-files');
+    const sibling = before.files.find((item) => item.name !== DEMO_AUTH_NAME);
+    if (!sibling) throw new Error('missing unrelated fixture');
+    const siblingBefore = await read(sibling.id ?? sibling.name);
+    const request = { name: DEMO_AUTH_ID, note: 'Ordinary fixture note', disabled: true };
+    const result = await handleDemoApiRequest('patch', '/auth-files/account-settings', request);
+    expect(result).toEqual({
+      account_settings: {
+        name: DEMO_AUTH_NAME, note: request.note, disabled: true,
+        editable_fields: ['note', 'disabled'],
+      },
+    });
+    expect(await read(DEMO_AUTH_ID)).toEqual(result);
+    expect(await read(sibling.id ?? sibling.name)).toEqual(siblingBefore);
+    const listing = await handleDemoApiRequest<AuthFilesResponse>('get', '/auth-files');
+    expect(listing.files.find((item) => item.id === DEMO_AUTH_ID)).toMatchObject({
+      note: request.note, disabled: true,
+    });
+    await expect(handleDemoApiRequest('patch', '/auth-files/account-settings', {
+      name: DEMO_AUTH_ID, unknown: 'fixture',
+    })).rejects.toMatchObject({ status: 400 });
+    expect(await read(DEMO_AUTH_ID)).toEqual(result);
+    await expect(read('missing-fixture.json')).rejects.toMatchObject({ status: 404 });
+  });
+
   describe('demo auth file status', () => {
     const list = async () =>
       (await handleDemoApiRequest<AuthFilesResponse>('get', '/auth-files')).files;

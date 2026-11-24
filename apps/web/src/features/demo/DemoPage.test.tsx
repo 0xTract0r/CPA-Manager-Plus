@@ -421,7 +421,7 @@ describe('DemoPage', () => {
         'deepseek-ops-01.json',
         ...Array.from({ length: 34 }, (_, index) =>
           index === 33
-            ? 'archive.owner@example.test.json'
+            ? 'qa-credential-02@example.invalid'
             : `${['codex', 'claude', 'gemini', 'antigravity', 'openai'][index % 5]}-scaled-${String(index + 1).padStart(2, '0')}.json`
         ),
       ].sort()

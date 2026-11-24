@@ -129,7 +129,7 @@ describe('AccountIdentity', () => {
           identity={resolveAccountIdentity({
             note: '生产账号',
             email: 'account@example.test',
-            fallback: 'archive.owner@example.test.json',
+            fallback: 'qa-credential-02@example.invalid',
           })}
           showFallback
           testId="identity"

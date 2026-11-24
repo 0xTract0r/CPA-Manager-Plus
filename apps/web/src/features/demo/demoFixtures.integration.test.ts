@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getDemoAuthFiles, getDemoMonitoringAnalytics } from './demoFixtures';
 
 describe('integrated synthetic demo fixtures', () => {
-  it('keeps legacy scheduling/privacy fixtures alongside new account upgrade fixtures', () => {
+  it('keeps fictional credentials without per-account scheduling previews', () => {
     const response = getDemoAuthFiles();
     const names = response.files.map((file) => file.name);
     expect(response.total).toBe(response.files.length);
@@ -18,8 +18,7 @@ describe('integrated synthetic demo fixtures', () => {
     );
     expect(
       response.files.find((file) => file.name === 'claude-default-04.json')?.account_scheduling
-        ?.warmup?.mature
-    ).toBe(false);
+    ).toBeUndefined();
   });
   it('keeps upstream request metadata and fork telemetry in the same bounded request clock', () => {
     const now = Date.now();

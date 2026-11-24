@@ -4325,25 +4325,6 @@ export const monitoringAnalyticsApi = {
     timeoutMs: number = USAGE_SERVICE_TIMEOUT_MS
   ): Promise<MonitoringAnalyticsResponse> => {
     if (__DEMO_SITE__ && isDemoMode()) {
-      // 仅开发模式的本地脱敏预览调用真实聚合器，正式包没有此入口。
-      const preview = import.meta.env.DEV ? import.meta.env.VITE_FAST_IMPACT_PREVIEW_URL : '';
-      if (
-        preview &&
-        (request.include?.fast_impact ||
-          request.filters?.auth_indices?.some((id) => id.startsWith('preview-')))
-      ) {
-        const target = new URL(preview);
-        if (!['127.0.0.1', 'localhost'].includes(target.hostname))
-          throw new Error('Preview must use loopback');
-        const result = await fetch(`${preview}/analytics`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(request),
-          signal,
-        });
-        if (!result.ok) throw new Error(await result.text());
-        return result.json();
-      }
       return getDemoMonitoringAnalytics(request);
     }
 

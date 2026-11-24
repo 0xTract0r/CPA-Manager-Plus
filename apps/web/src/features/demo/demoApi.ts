@@ -3,7 +3,6 @@ import { isAlias, isMap, isScalar, isSeq, parseDocument, Scalar, visit, YAMLMap 
 import {
   advanceDemoCredentialRefresh,
   getDemoApiCallResult,
-  handlePacingFeedbackRequest,
   getDemoAuthFiles,
   getDemoConfigYaml,
   getDemoErrorLogsResponse,
@@ -386,6 +385,7 @@ const readDemoConfigurationRecordAuthIndex = (
 // demo 专用：启停状态按「运行时 ID 或文件名 + auth_index」覆盖原始 fixture。
 // 只保存和 fixture 原值不同的项；改回原值就删除覆盖，重新启用后恢复原始记录。
 const demoAuthFileStatusOverrides = new Map<string, boolean>();
+const demoAuthFileNoteOverrides = new Map<string, string>();
 
 const DEMO_STATUS_DISABLED_MESSAGE = 'disabled via management API';
 
@@ -461,16 +461,19 @@ const applyDemoAuthFileStatusPatch = (data: unknown) => {
 };
 
 const withDemoAuthFileStatus = (response: AuthFilesResponse): AuthFilesResponse => {
-  if (demoAuthFileStatusOverrides.size === 0) return response;
+  if (demoAuthFileStatusOverrides.size === 0 && demoAuthFileNoteOverrides.size === 0) return response;
   return {
     ...response,
     files: response.files.map((file) => {
-      const disabled = demoAuthFileStatusOverrides.get(getDemoAuthFileConfigurationKey(file));
-      if (disabled === undefined) return file;
+      const key = getDemoAuthFileConfigurationKey(file);
+      const disabled = demoAuthFileStatusOverrides.get(key);
+      const note = demoAuthFileNoteOverrides.get(key);
+      const current = note === undefined ? file : { ...file, note };
+      if (disabled === undefined) return current;
       // 对齐 core：禁用写 disabled + 固定说明；启用写 active 并清空说明。
       return disabled
-        ? { ...file, disabled: true, status: 'disabled', status_message: DEMO_STATUS_DISABLED_MESSAGE, statusMessage: DEMO_STATUS_DISABLED_MESSAGE }
-        : { ...file, disabled: false, status: 'active', status_message: '', statusMessage: '' };
+        ? { ...current, disabled: true, status: 'disabled', status_message: DEMO_STATUS_DISABLED_MESSAGE, statusMessage: DEMO_STATUS_DISABLED_MESSAGE }
+        : { ...current, disabled: false, status: 'active', status_message: '', statusMessage: '' };
     }),
   };
 };
@@ -734,6 +737,7 @@ const persistDemoAuthFileConfigurationUpload = async (
 
 export const resetDemoAuthFileConfiguration = () => {
   demoAuthFileConfigurationOverrides.clear();
+  demoAuthFileNoteOverrides.clear();
   demoAuthFileStatusOverrides.clear();
 };
 
@@ -749,20 +753,35 @@ export async function handleDemoApiRequest<T = unknown>(
 ): Promise<T> {
   const { pathname, params } = normalizeDemoUrl(url, config);
   const rawConfig = getCurrentDemoRawConfig();
-  const pacingResult = handlePacingFeedbackRequest(method, pathname, params, data);
-  if (pacingResult !== undefined) return pacingResult as T;
-
   if (pathname === '/auth-files/account-settings') {
-    const name = params.get('name') || '';
+    const patch = method === 'patch' && isDemoConfigurationRecord(data) ? data : null;
+    if (method !== 'get' && method !== 'patch') {
+      throw createDemoApiError(405, 'method not allowed');
+    }
+    const name = readDemoString(patch?.name, params.get('name'));
+    const file = resolveDemoStatusTarget(getDemoAuthFiles().files, name, '');
+    if (!file) throw createDemoApiError(404, 'auth file not found');
+
+    const key = getDemoAuthFileConfigurationKey(file);
+    const config = buildDemoAuthFileConfiguration(file);
+    if (method === 'patch') {
+      if (!patch || Object.keys(patch).some((field) => !['name', 'note', 'disabled'].includes(field)) ||
+        (patch.note !== undefined && typeof patch.note !== 'string') ||
+        (patch.disabled !== undefined && typeof patch.disabled !== 'boolean')) {
+        throw createDemoApiError(400, 'unsupported credential fields');
+      }
+      if (typeof patch.note === 'string') {
+        demoAuthFileNoteOverrides.set(key, patch.note);
+        demoAuthFileConfigurationOverrides.set(key, { ...config, note: patch.note });
+      }
+      if (typeof patch.disabled === 'boolean') setDemoAuthFileStatus(file, patch.disabled);
+    }
     return {
       account_settings: {
-        name,
-        note: name.startsWith('production-') ? '生产留存样本（脱敏）' : '合成验收样本（非生产）',
-        proxy_url: null,
-        disabled: false,
-        fast: false,
-        refresh_enabled: true,
-        extra_headers: {},
+        name: file.name,
+        editable_fields: ['note', 'disabled'],
+        note: demoAuthFileNoteOverrides.get(key) ?? readDemoString(file.note, config.note),
+        disabled: demoAuthFileStatusOverrides.get(key) ?? Boolean(file.disabled),
       },
     } as T;
   }

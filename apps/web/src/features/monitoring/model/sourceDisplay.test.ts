@@ -132,7 +132,7 @@ describe('buildMonitoringSourceDisplay', () => {
         {
           authIndex: 'codex-1',
           label: 'codex',
-          account: 'fbcabcdef@vip.qq.com',
+          account: 'qa-credential-03@example.invalid',
           provider: 'codex',
           status: 'active',
           disabled: false,
@@ -147,7 +147,7 @@ describe('buildMonitoringSourceDisplay', () => {
     const display = buildMonitoringSourceDisplay(
       {
         authIndex: 'codex-1',
-        accountSnapshot: 'fbcabcdef@vip.qq.com',
+        accountSnapshot: 'qa-credential-03@example.invalid',
         authLabelSnapshot: 'codex',
         authProviderSnapshot: 'codex',
         channel: 'codex',
@@ -158,7 +158,7 @@ describe('buildMonitoringSourceDisplay', () => {
       }
     );
 
-    expect(display.primary).toBe('fb***@vip.qq.com');
+    expect(display.primary).toBe('qa***@example.invalid');
     expect(display.meta).toBe('codex');
   });
 

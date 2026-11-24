@@ -24,7 +24,6 @@ import { Button } from '@/components/ui/Button';
 import { getAuthFileSelectionKey, getAuthFilePatchTarget } from '../model/authFilesPageModel';
 import { ClaudeTierBadge } from './ClaudeTierBadge';
 import styles from './WarmupPacing.module.scss';
-import { DemoPacingControls } from '@/features/demo/demoFixtures';
 
 const key = (name: string) => `auth_files.pacing.${name}`;
 const displayNumber = (value: unknown) => {
@@ -149,13 +148,6 @@ export function WarmupPacingModal({
     >
       <div ref={contentRef}>
         <div className={styles.detail} data-testid="warmup-pacing-detail">
-          {file && (
-            <DemoPacingControls
-              accountFileName={file.name}
-              onRefresh={live.refresh}
-              active={open}
-            />
-          )}
           <p className={styles.updated}>
             {t(key('observed_at'))}{' '}
             <time dateTime={validObservedAt ? observedAt : undefined}>
