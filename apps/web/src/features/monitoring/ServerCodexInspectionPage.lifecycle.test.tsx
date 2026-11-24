@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
     externalManagerConfigAvailable: false,
     reason: '',
   },
+  listAuthFiles: vi.fn(),
   getManagerConfig: vi.fn(),
   listRuns: vi.fn(),
   getRun: vi.fn(),
@@ -91,6 +92,11 @@ vi.mock('@/stores', async (importOriginal) => {
         showConfirmation: mocks.showConfirmation,
       }),
   };
+});
+
+vi.mock('@/services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/api')>();
+  return { ...actual, authFilesApi: { ...actual.authFilesApi, list: mocks.listAuthFiles } };
 });
 
 vi.mock('@/services/api/usageService', async (importOriginal) => {
@@ -266,6 +272,7 @@ describe('ServerCodexInspectionPage lifecycle controls', () => {
     mocks.authState.apiBase = 'http://cpa.local:8317';
     mocks.authState.managementKey = 'management-key';
     mocks.lastCodexReauthProps = null;
+    mocks.listAuthFiles.mockResolvedValue({ files: [] });
     mocks.featureAvailability = {
       ...mocks.featureAvailability,
       checking: false,
@@ -1260,6 +1267,9 @@ describe('ServerCodexInspectionPage lifecycle controls', () => {
       isQuota: false,
       createdAtMs: 2_000,
     };
+    mocks.listAuthFiles.mockResolvedValueOnce({
+      files: [{ name: 'codex.json', type: 'codex', auth_index: 'auth-1' }],
+    });
     mocks.listRuns.mockResolvedValue({ items: [completed] });
     mocks.getRun.mockResolvedValue({ run: completed, results: [reauthResult], logs: [] });
 
@@ -1279,6 +1289,10 @@ describe('ServerCodexInspectionPage lifecycle controls', () => {
     expect(reauthButton).toBeDefined();
     act(() => reauthButton!.props.onClick());
 
+    expect(mocks.listAuthFiles).toHaveBeenCalledWith({
+      apiBase: 'http://cpa.local:8317',
+      managementKey: 'management-key',
+    });
     expect(mocks.lastCodexReauthProps?.open).toBe(true);
     expect(mocks.lastCodexReauthProps?.requestScope).toEqual({
       apiBase: 'http://cpa.local:8317',

@@ -334,7 +334,8 @@ describe('real hook + row click: exact account focus', () => {
       expect(r.filters?.account_focus_id).toBe(TOKEN);
       expect(r.filters?.models).toEqual(['gpt-x']);
       expect(r.filters?.failed_only).toBe(true);
-      expect(r.filters?.providers).toEqual(['chan-1']);
+      expect(r.filters?.providers).toBeUndefined();
+      expect(r.filters?.channel_scope).toEqual({ recorded_provider: 'chan-1' });
       expect(r.filters?.accounts).toBeUndefined();
       expect(r.filters?.auth_indices).toBeUndefined();
       // 不越出签发窗口，也不早于当前窗口起点

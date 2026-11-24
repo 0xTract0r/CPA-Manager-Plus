@@ -149,7 +149,8 @@ describe('exact account focus: server contract (account_focus_id)', () => {
     expect(filters.account_focus_id).toBe(OPAQUE);
     expect(filters.api_key_hashes).toEqual(['abcdef']);
     expect(filters.models).toEqual(['gpt-x']);
-    expect(filters.providers).toEqual(['codex', 'chan-x']);
+    expect(filters.providers).toEqual(['codex']);
+    expect(filters.channel_scope).toEqual({ recorded_provider: 'chan-x' });
     expect(filters.accounts).toBeUndefined();
     expect(filters.auth_indices).toBeUndefined();
     expect(filters.credential_ids).toBeUndefined();
