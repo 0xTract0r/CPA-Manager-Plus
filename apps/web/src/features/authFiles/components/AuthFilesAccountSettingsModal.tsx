@@ -1621,6 +1621,99 @@ export function AuthFilesAccountSettingsModal(props: AuthFilesAccountSettingsMod
     });
   };
 
+  const routingFields = editor && (editor.rawJsonAvailable && (
+                  <div className={styles.fieldsGrid} data-testid="account-settings-routing-fields">
+                    <Input
+                      label={t('auth_files.prefix_label', { defaultValue: 'Prefix (prefix)' })}
+                      value={editor.prefix}
+                      hint={t('auth_files.account_settings_prefix_hint', {
+                        defaultValue:
+                          'Optional model-name prefix stored in the raw auth file for this account.',
+                      })}
+                      disabled={disableControls || editor.saving}
+                      data-testid="account-settings-prefix-input"
+                      onChange={(e) => onChange('prefix', e.target.value)}
+                    />
+                    <Input
+                      label={t('auth_files.priority_label', {
+                        defaultValue: 'Priority (priority)',
+                      })}
+                      value={editor.priority}
+                      placeholder={t('auth_files.priority_placeholder', {
+                        defaultValue: 'e.g. 10 or -1',
+                      })}
+                      hint={t('auth_files.priority_hint', {
+                        defaultValue:
+                          'Integers only. Invalid values are ignored. Larger value means higher priority.',
+                      })}
+                      disabled={disableControls || editor.saving}
+                      data-testid="account-settings-priority-input"
+                      onChange={(e) => onChange('priority', e.target.value)}
+                    />
+                    {supportsAuthFileWebsockets(editor.providerKey) && (
+                      <div className="form-group" data-testid="account-settings-websockets-field">
+                        <label>
+                          {t('auth_files.websockets_label', { defaultValue: 'WebSockets' })}
+                        </label>
+                        <ToggleSwitch
+                          checked={Boolean(editor.websockets)}
+                          onChange={(value) => onChange('websockets', value)}
+                          disabled={disableControls || editor.saving}
+                          ariaLabel={t('auth_files.websockets_label', {
+                            defaultValue: 'WebSockets',
+                          })}
+                        />
+                        <div className="hint">
+                          {t('auth_files.websockets_hint', {
+                            defaultValue: 'Enable WebSocket transport for this login file.',
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ));
+
+  if (editor?.editableFields) {
+    const disabled = disableControls || editor.loading || editor.saving;
+    return (
+      <Modal
+        open
+        onClose={handleModalClose}
+        closeDisabled={editor.saving}
+        title={t('auth_files.account_settings_modal_title', { name: editor.fileName })}
+        footer={
+          <>
+            <Button variant="secondary" onClick={onClose} disabled={editor.saving}>
+              {dirty ? t('common.cancel') : t('common.close')}
+            </Button>
+            <Button onClick={() => onSave()} loading={editor.saving}
+              disabled={disabled || !dirty || Boolean(editor.error)}>
+              {t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <div className={styles.accountSettingsEditor}>
+          {editor.error && <div role="alert">{editor.error}</div>}
+          {editor.editableFields.includes('disabled') && (
+            <div className="form-group">
+              <ToggleSwitch checked={!editor.disabled} disabled={disabled}
+                label={t('auth_files.status_toggle_label')}
+                ariaLabel={t('auth_files.status_toggle_label')}
+                onChange={(enabled) => onChange('disabled', !enabled)} />
+            </div>
+          )}
+          {editor.editableFields.includes('note') && (
+            <Input label={t('auth_files.note_label')} value={editor.note}
+              disabled={disabled} data-testid="account-settings-note-input"
+              onChange={(event) => onChange('note', event.target.value)} />
+          )}
+          {routingFields}
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal
       open={Boolean(editor)}
@@ -1983,57 +2076,7 @@ export function AuthFilesAccountSettingsModal(props: AuthFilesAccountSettingsMod
                 {/* 基础路由配置（迁移自旧「登录文件详情」弹窗）：prefix / priority /
                     websockets 直接写原始 auth JSON（走 /auth-files/fields）。仅当成功
                     加载到可结构化编辑的原始 JSON 时渲染。 */}
-                {editor.rawJsonAvailable && (
-                  <div className={styles.fieldsGrid} data-testid="account-settings-routing-fields">
-                    <Input
-                      label={t('auth_files.prefix_label', { defaultValue: 'Prefix (prefix)' })}
-                      value={editor.prefix}
-                      hint={t('auth_files.account_settings_prefix_hint', {
-                        defaultValue:
-                          'Optional model-name prefix stored in the raw auth file for this account.',
-                      })}
-                      disabled={disableControls || editor.saving}
-                      data-testid="account-settings-prefix-input"
-                      onChange={(e) => onChange('prefix', e.target.value)}
-                    />
-                    <Input
-                      label={t('auth_files.priority_label', {
-                        defaultValue: 'Priority (priority)',
-                      })}
-                      value={editor.priority}
-                      placeholder={t('auth_files.priority_placeholder', {
-                        defaultValue: 'e.g. 10 or -1',
-                      })}
-                      hint={t('auth_files.priority_hint', {
-                        defaultValue:
-                          'Integers only. Invalid values are ignored. Larger value means higher priority.',
-                      })}
-                      disabled={disableControls || editor.saving}
-                      data-testid="account-settings-priority-input"
-                      onChange={(e) => onChange('priority', e.target.value)}
-                    />
-                    {supportsAuthFileWebsockets(editor.providerKey) && (
-                      <div className="form-group" data-testid="account-settings-websockets-field">
-                        <label>
-                          {t('auth_files.websockets_label', { defaultValue: 'WebSockets' })}
-                        </label>
-                        <ToggleSwitch
-                          checked={Boolean(editor.websockets)}
-                          onChange={(value) => onChange('websockets', value)}
-                          disabled={disableControls || editor.saving}
-                          ariaLabel={t('auth_files.websockets_label', {
-                            defaultValue: 'WebSockets',
-                          })}
-                        />
-                        <div className="hint">
-                          {t('auth_files.websockets_hint', {
-                            defaultValue: 'Enable WebSocket transport for this login file.',
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {routingFields}
 
                 <details
                   className={styles.advancedDetails}

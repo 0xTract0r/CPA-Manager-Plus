@@ -11,9 +11,19 @@
  * （proxy_url / note / disabled / refresh_enabled / farm_enrolled /
  * extra_headers / transport_profile / tls_profile）。
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { authFilesApi, type AuthFileFieldsPatch } from '@/services/api';
+import { authFilesApi, type AuthFileFieldsPatch, type AuthFilesApiRequestScope } from '@/services/api';
+import { getAuthFilePatchTarget } from '@/features/authFiles/model/credentialStatus';
+import {
+  lookupAuthFileMutationSnapshot,
+  getAuthFileSourceMemberKey,
+} from '@/features/authFiles/model/authFileMutationSnapshot';
+import { isCredentialIdentityVerified } from '@/utils/authFileCredentialIdentity';
+import {
+  readAuthFileStatusPhysicalName,
+  resolveAuthFileStatusMutationTarget,
+} from '@/utils/authFileStatusMutation';
 import { normalizeAuthIndex } from '@/utils/usage';
 import {
   EMPTY_PROXY_DUPLICATE_USAGE,
@@ -111,6 +121,8 @@ function validateProxyUrl(value: string): { valid: boolean; reason?: ProxyUrlVal
 }
 
 export type AccountSettingsEditorState = {
+  editableFields?: readonly string[];
+  ordinaryBaseline?: { note: string; disabled: boolean };
   fileName: string;
   /** 原始 auth 文件对象；供弹窗内的身份变更审计面板（reauth / status 历史）消费。 */
   file: AuthFileItem;
@@ -203,6 +215,7 @@ export type AccountSettingsEditorState = {
 
 export type UseAuthFilesAccountSettingsOptions = {
   disableControls: boolean;
+  requestScope?: AuthFilesApiRequestScope;
   loadFiles: () => Promise<void>;
   loadKeyStats: () => Promise<void>;
   /**
@@ -351,6 +364,21 @@ const normalizeSettings = (
   tls_profile: settings?.tls_profile || null,
 });
 
+const buildOrdinarySettingsPatch = (
+  editor: AccountSettingsEditorState
+): AuthFileAccountSettingsPatchRequest => {
+  const patch: AuthFileAccountSettingsPatchRequest = { name: editor.fileName };
+  const note = editor.note.trim();
+  if (editor.editableFields?.includes('note') && note !== editor.ordinaryBaseline?.note) {
+    patch.note = note;
+  }
+  if (editor.editableFields?.includes('disabled') &&
+      editor.disabled !== editor.ordinaryBaseline?.disabled) {
+    patch.disabled = editor.disabled;
+  }
+  return patch;
+};
+
 const buildPatchRequest = (
   editor: AccountSettingsEditorState
 ): {
@@ -496,8 +524,74 @@ export function useAuthFilesAccountSettings(
   const [accountSettingsEditor, setAccountSettingsEditor] =
     useState<AccountSettingsEditorState | null>(null);
 
+  type EditorSession = {
+    generation: number;
+    scopeKey: string;
+    requestScope?: AuthFilesApiRequestScope;
+    target: ReturnType<typeof getAuthFilePatchTarget>;
+    fileIdentity: string;
+    identityVerified: boolean;
+    rawText: string;
+  };
+  const generationRef = useRef(0);
+  const sessionRef = useRef<EditorSession | null>(null);
+  const saveLock = useRef<EditorSession | null>(null);
+  const draftVersion = useRef(0);
+  const editorRef = useRef(accountSettingsEditor);
+  editorRef.current = accountSettingsEditor;
+  const scopeKey = JSON.stringify(options.requestScope ?? null);
+  const controlsRef = useRef({ disableControls, scopeKey });
+  controlsRef.current = { disableControls, scopeKey };
+  const isCurrent = (session: EditorSession | null): session is EditorSession =>
+    Boolean(
+      session &&
+      sessionRef.current === session &&
+      session.scopeKey === controlsRef.current.scopeKey &&
+      session.generation === generationRef.current &&
+      !controlsRef.current.disableControls
+    );
+  const assertCurrent = (session: EditorSession) => {
+    if (!isCurrent(session)) throw new Error('Auth file editor target changed');
+  };
+  useEffect(() => {
+    sessionRef.current = null;
+    generationRef.current += 1;
+    setAccountSettingsEditor(null);
+    return () => {
+      sessionRef.current = null;
+      generationRef.current += 1;
+    };
+  }, [scopeKey, disableControls]);
+  const verifyTarget = async (session: EditorSession) => {
+    assertCurrent(session);
+    if (!session.identityVerified)
+      throw new Error('Auth file identity is not verified; refresh and reopen');
+    const files = await lookupAuthFileMutationSnapshot(session.target, (target) =>
+      authFilesApi.lookup(target, session.requestScope)
+    );
+    assertCurrent(session);
+    const result = resolveAuthFileStatusMutationTarget(files, session.target);
+    if (
+      !result.target ||
+      result.failure !== null ||
+      (result.scope !== 'credential' && result.scope !== 'expanded-child')
+    )
+      throw new Error('Auth file patch target changed');
+    const physicalName = readAuthFileStatusPhysicalName(result.target);
+    return {
+      target: getAuthFilePatchTarget(result.target),
+      sourceIdentities: files
+        .filter((file) => readAuthFileStatusPhysicalName(file) === physicalName)
+        .map(getAuthFilePatchTarget),
+    };
+  };
+
   const accountSettingsUpdatedText = (() => {
     if (!accountSettingsEditor) return '';
+    if (accountSettingsEditor.editableFields) {
+      const patch = buildOrdinarySettingsPatch(accountSettingsEditor);
+      return Object.keys(patch).length > 1 ? JSON.stringify(patch, null, 2) : '';
+    }
     const { request, error } = buildPatchRequest(accountSettingsEditor);
     if (!request || error) return '';
     return JSON.stringify(request, null, 2);
@@ -508,14 +602,16 @@ export function useAuthFilesAccountSettings(
   const accountSettingsWhitelistDirty =
     Boolean(accountSettingsEditor) &&
     accountSettingsUpdatedText !== '' &&
-    accountSettingsUpdatedText !== accountSettingsEditor?.originalSerializedRequest;
+    (Boolean(accountSettingsEditor?.editableFields) ||
+      accountSettingsUpdatedText !== accountSettingsEditor?.originalSerializedRequest);
 
   // 总 dirty = 账号设置白名单改动 ∪ 原始 JSON 字段（prefix/priority/websockets）改动
   // ∪ 手工编辑整份原始 JSON。任一改动都应让保存可用。
   const accountSettingsDirty =
     accountSettingsWhitelistDirty ||
     (accountSettingsEditor !== null &&
-      (hasRawFieldsPatch(accountSettingsEditor) || isRawJsonDirty(accountSettingsEditor)));
+      (hasRawFieldsPatch(accountSettingsEditor) ||
+        (!accountSettingsEditor.editableFields && isRawJsonDirty(accountSettingsEditor))));
 
   // 代理占用情况（软提醒）：仅当代理相对打开基线发生变更（或新填）时才查——未变更=账号自身既有值，
   // 不算与别人重复。excludeName 排除自身作纵深防御；只比较同认证类型账号。
@@ -531,6 +627,9 @@ export function useAuthFilesAccountSettings(
   })();
 
   const closeAccountSettingsEditor = () => {
+    sessionRef.current = null;
+    generationRef.current += 1;
+    draftVersion.current += 1;
     setAccountSettingsEditor(null);
   };
 
@@ -549,7 +648,14 @@ export function useAuthFilesAccountSettings(
       )
     );
     const rawFields = deriveRawEditableFields(rawObject, providerKey);
+    const editableFields = settings && 'editable_fields' in settings
+      ? Array.isArray(settings.editable_fields) ? settings.editable_fields : []
+      : undefined;
     setAccountSettingsEditor({
+      editableFields,
+      ordinaryBaseline: editableFields
+        ? { note: normalizedRequest.note ?? '', disabled: normalizedRequest.disabled === true }
+        : undefined,
       fileName: name,
       file,
       authIndex: normalizeAuthIndex(file['auth_index'] ?? file.authIndex),
@@ -607,11 +713,22 @@ export function useAuthFilesAccountSettings(
     const name = file.name;
 
     if (disableControls) return;
-    if (accountSettingsEditor?.fileName === name) {
-      setAccountSettingsEditor(null);
+    const fileIdentity = getAuthFileSourceMemberKey(file);
+    if (accountSettingsEditor?.fileName === name && sessionRef.current?.fileIdentity === fileIdentity) {
+      closeAccountSettingsEditor();
       return;
     }
 
+    const session: EditorSession = {
+      generation: ++generationRef.current,
+      scopeKey,
+      requestScope: options.requestScope ? { ...options.requestScope } : undefined,
+      target: getAuthFilePatchTarget(file),
+      fileIdentity,
+      identityVerified: isCredentialIdentityVerified(file),
+      rawText: '',
+    };
+    sessionRef.current = session;
     const inlineSettings = file.account_settings || file.accountSettings || null;
     setAccountSettingsEditor({
       fileName: name,
@@ -675,10 +792,15 @@ export function useAuthFilesAccountSettings(
     // websockets 结构化编辑与整份 JSON 危险编辑，失败不阻断账号设置本身（降级为
     // 不可结构化编辑原始字段）。
     const [settingsResult, rawResult] = await Promise.allSettled([
-      authFilesApi.getAccountSettings(name),
-      authFilesApi.downloadText(name),
+      authFilesApi.getAccountSettings(
+        String(session.target.runtimeId ?? '').trim() || name,
+        session.requestScope
+      ),
+      authFilesApi.downloadText(name, session.requestScope),
     ]);
+    if (!isCurrent(session)) return;
     const rawText = rawResult.status === 'fulfilled' ? rawResult.value : '';
+    session.rawText = rawText;
 
     if (settingsResult.status === 'fulfilled') {
       hydrateEditor(name, file, settingsResult.value, rawText);
@@ -703,8 +825,14 @@ export function useAuthFilesAccountSettings(
     field: AccountSettingsEditorField,
     value: AccountSettingsEditorFieldValue
   ) => {
+    draftVersion.current += 1;
     setAccountSettingsEditor((prev) => {
       if (!prev) return prev;
+      if (prev.editableFields &&
+          field !== 'prefix' && field !== 'priority' && field !== 'websockets' &&
+          !((field === 'note' || field === 'disabled') && prev.editableFields.includes(field))) {
+        return prev;
+      }
       if (field === 'proxyUrl') {
         const proxyUrl = String(value);
         return {
@@ -870,29 +998,152 @@ export function useAuthFilesAccountSettings(
     });
   };
 
-  // 危险路径：手工编辑整份原始 auth JSON 后整份覆写（走 upload，不经账号设置白名单）。
-  const performRawJsonOverwrite = async (name: string, rawJsonText: string) => {
-    setAccountSettingsEditor((prev) =>
-      prev && prev.fileName === name ? { ...prev, saving: true } : prev
-    );
+  const refreshAfterSave = async (session: EditorSession, name: string) => {
+    assertCurrent(session);
+    showNotification(t('auth_files.prefix_proxy_saved_success', { name }), 'success');
     try {
-      await authFilesApi.saveText(name, rawJsonText);
-      showNotification(t('auth_files.prefix_proxy_saved_success', { name }), 'success');
       await loadFiles();
+      if (!isCurrent(session)) return;
       await loadKeyStats();
-      setAccountSettingsEditor(null);
-    } catch (err: unknown) {
-      const rawMessage = err instanceof Error ? err.message : '';
-      showNotification(`${t('notification.upload_failed')}: ${rawMessage}`, 'error');
-      setAccountSettingsEditor((prev) =>
-        prev && prev.fileName === name ? { ...prev, saving: false } : prev
+      if (!isCurrent(session)) return;
+      closeAccountSettingsEditor();
+    } catch (error: unknown) {
+      if (!isCurrent(session)) return;
+      showNotification(
+        t('auth_files.account_settings_saved_refresh_failed', {
+          defaultValue: '保存成功，但刷新失败，请手动刷新。',
+        }),
+        'warning'
+      );
+      setAccountSettingsEditor((previous) =>
+        previous ? { ...previous, saving: false } : previous
       );
     }
   };
 
+  const performRawJsonOverwrite = async (
+    editor: AccountSettingsEditorState,
+    session: EditorSession,
+    version: number
+  ) => {
+    if (
+      !isCurrent(session) ||
+      !session.requestScope ||
+      saveLock.current === session ||
+      version !== draftVersion.current ||
+      editorRef.current?.loading ||
+      editorRef.current?.saving ||
+      editorRef.current?.error
+    )
+      return;
+    saveLock.current = session;
+    const check = () => {
+      assertCurrent(session);
+      if (version !== draftVersion.current) throw new Error('Auth file draft changed');
+    };
+    setAccountSettingsEditor((previous) => (previous ? { ...previous, saving: true } : previous));
+    try {
+      const verified = await verifyTarget(session);
+      check();
+      await authFilesApi.saveTextVerified(
+        verified.target,
+        editor.rawJsonText,
+        verified.sourceIdentities,
+        session.rawText,
+        session.requestScope,
+        check
+      );
+      check();
+      session.rawText = editor.rawJsonText;
+      setAccountSettingsEditor((previous) =>
+        previous
+          ? { ...previous, rawJsonBaseline: editor.rawJsonText, rawJsonTouched: false }
+          : previous
+      );
+      await refreshAfterSave(session, editor.fileName);
+    } catch (error: unknown) {
+      if (!isCurrent(session)) return;
+      showNotification(
+        `${t('notification.upload_failed')}: ${error instanceof Error ? error.message : ''}`,
+        'error'
+      );
+      setAccountSettingsEditor((previous) =>
+        previous ? { ...previous, saving: false } : previous
+      );
+    } finally {
+      if (saveLock.current === session) saveLock.current = null;
+    }
+  };
+
   const handleAccountSettingsSave = async (saveOptions?: AccountSettingsSaveOptions) => {
-    if (!accountSettingsEditor || !accountSettingsDirty) return;
-    const editor = accountSettingsEditor;
+    const editor = editorRef.current;
+    const session = sessionRef.current;
+    if (
+      !editor || !isCurrent(session) || editor.loading || editor.saving || editor.error ||
+      saveLock.current === session || !accountSettingsDirty
+    ) return;
+    if (!session.identityVerified || !session.requestScope) {
+      showNotification(t('auth_files.status_mutation_scope_ambiguous', { name: editor.fileName }), 'error');
+      return;
+    }
+    const version = draftVersion.current;
+    const isSaveCurrent = () => isCurrent(session) && draftVersion.current === version;
+    const check = () => {
+      assertCurrent(session);
+      if (draftVersion.current !== version) throw new Error('Auth file draft changed');
+    };
+
+    if (editor.editableFields) {
+      const patch = buildOrdinarySettingsPatch(editor);
+      const fieldsPatch = buildRawFieldsPatch(editor);
+      const hasSettings = Object.keys(patch).length > 1;
+      const hasFields = editor.rawJsonAvailable && Object.keys(fieldsPatch).length > 0;
+      if (!hasSettings && !hasFields) return;
+      saveLock.current = session;
+      setAccountSettingsEditor((prev) => prev && { ...prev, saving: true });
+      try {
+        const verified = await verifyTarget(session);
+        check();
+        if (hasSettings) {
+          await authFilesApi.updateAccountSettings(patch, verified.target, session.requestScope);
+          if (!isCurrent(session)) return;
+          setAccountSettingsEditor((prev) => prev && {
+            ...prev,
+            ordinaryBaseline: {
+              note: patch.note ?? prev.ordinaryBaseline?.note ?? '',
+              disabled: patch.disabled ?? prev.ordinaryBaseline?.disabled ?? false,
+            },
+          });
+        }
+        if (!isSaveCurrent()) return;
+        if (hasFields) {
+          await authFilesApi.patchFieldsWithPluginSourceFallback(
+            verified.target, fieldsPatch, verified.sourceIdentities, session.requestScope, check
+          );
+          if (!isCurrent(session)) return;
+          setAccountSettingsEditor((prev) => prev && {
+            ...prev,
+            rawJsonObject: { ...prev.rawJsonObject, ...fieldsPatch },
+          });
+        }
+        if (isSaveCurrent()) await refreshAfterSave(session, editor.fileName);
+      } catch (error) {
+        if (isCurrent(session)) {
+          showNotification(
+            `${t('notification.upload_failed')}: ${error instanceof Error ? error.message : ''}`,
+            'error'
+          );
+        }
+      } finally {
+        if (saveLock.current === session) {
+          saveLock.current = null;
+          if (isCurrent(session)) {
+            setAccountSettingsEditor((prev) => prev && { ...prev, saving: false });
+          }
+        }
+      }
+      return;
+    }
 
     // 危险路径优先：手工改过整份原始 JSON —— 只校验 JSON 合法性 + 二次确认 + 整份覆写，
     // 不再叠加账号设置白名单 / 字段补丁（原始 JSON 已是完整真源）。
@@ -928,9 +1179,7 @@ export function useAuthFilesAccountSettings(
         }),
         cancelText: t('common.cancel'),
         variant: 'danger',
-        onConfirm: () => {
-          void performRawJsonOverwrite(editor.fileName, editor.rawJsonText);
-        },
+        onConfirm: () => performRawJsonOverwrite(editor, session, version),
       });
       return;
     }
@@ -960,103 +1209,119 @@ export function useAuthFilesAccountSettings(
       );
       return;
     }
-    // L2 查重（软提醒）：仅当代理相对基线发生变更（或新填）时才查——未变更=账号自身既有值，
-    // 不算重复。命中只就地展示占用警告，并在连通性探针通过后弹框确认，不再强制阻断。
-    const proxyDuplicate = accountSettingsProxyDuplicate;
-    if (proxyDuplicate.count > 0) {
-      const warning = formatProxyDuplicateWarning(t, proxyDuplicate);
-      setAccountSettingsEditor((prev) =>
-        prev && prev.fileName === editor.fileName
-          ? { ...prev, proxyUrlDuplicateWarning: warning }
-          : prev
-      );
-    }
-
-    // 已校验通过（同值）→ 直接放行，不再隐藏地重跑探针。否则（未校验 / 值变更后未重验，
-    // 例如未经 blur 直接调用保存）→ 就地补跑连通性探针作为最后确认门（fail-closed）。
-    if (!isProxyInlineValidatedOk(editor.proxyInline, trimmedProxyValue)) {
-      // 格式过后再做后端连通性探针：不通就不落库（fail-closed），把 proxy_url 标红并提示；
-      // 通了展示出口 IP 再继续保存。探测期间置 saving，禁用保存/关闭按钮防重复提交。
-      // 仅当 proxy_url 相对打开时的原值发生变更（或新填）时才探针：未变更（逐字符相同）直接放行，
-      // 避免用户只改其它字段时被临时不通的旧代理阻断（该值此前已校验/已落库，后端仍兜底）。
-      setAccountSettingsEditor((prev) =>
-        prev && prev.fileName === editor.fileName ? { ...prev, saving: true } : prev
-      );
-      const preflight = await runProxyPreflight(editor.proxyUrl, {
-        formatValidator: () => ({ valid: true }),
-        translate: (reason) => t(`proxy_preflight.reason_${reason}`),
-        previousProxyUrl: editor.proxyUrlBaseline,
-      });
-      if (!preflight.ok) {
+    saveLock.current = session;
+    try {
+      // L2 查重（软提醒）：仅当代理相对基线发生变更（或新填）时才查——未变更=账号自身既有值，
+      // 不算重复。命中只就地展示占用警告，并在连通性探针通过后弹框确认，不再强制阻断。
+      const proxyDuplicate = accountSettingsProxyDuplicate;
+      if (proxyDuplicate.count > 0) {
+        const warning = formatProxyDuplicateWarning(t, proxyDuplicate);
         setAccountSettingsEditor((prev) =>
           prev && prev.fileName === editor.fileName
-            ? { ...prev, saving: false, proxyUrlError: 'invalid' }
+            ? { ...prev, proxyUrlDuplicateWarning: warning }
             : prev
         );
-        showNotification(preflight.message, 'error');
+      }
+
+      // 已校验通过（同值）→ 直接放行，不再隐藏地重跑探针。否则（未校验 / 值变更后未重验，
+      // 例如未经 blur 直接调用保存）→ 就地补跑连通性探针作为最后确认门（fail-closed）。
+      if (!isProxyInlineValidatedOk(editor.proxyInline, trimmedProxyValue)) {
+        // 格式过后再做后端连通性探针：不通就不落库（fail-closed），把 proxy_url 标红并提示；
+        // 通了展示出口 IP 再继续保存。探测期间置 saving，禁用保存/关闭按钮防重复提交。
+        // 仅当 proxy_url 相对打开时的原值发生变更（或新填）时才探针：未变更（逐字符相同）直接放行，
+        // 避免用户只改其它字段时被临时不通的旧代理阻断（该值此前已校验/已落库，后端仍兜底）。
+        setAccountSettingsEditor((prev) =>
+          prev && prev.fileName === editor.fileName ? { ...prev, saving: true } : prev
+        );
+        if (!isSaveCurrent()) return;
+        const preflight = await runProxyPreflight(editor.proxyUrl, {
+          formatValidator: () => ({ valid: true }),
+          translate: (reason) => t(`proxy_preflight.reason_${reason}`),
+          previousProxyUrl: editor.proxyUrlBaseline,
+        });
+        if (!isSaveCurrent()) return;
+        if (!preflight.ok) {
+          setAccountSettingsEditor((prev) =>
+            prev && prev.fileName === editor.fileName
+              ? { ...prev, saving: false, proxyUrlError: 'invalid' }
+              : prev
+          );
+          showNotification(preflight.message, 'error');
+          return;
+        }
+        // 未变更放行时不做探针、无出口 IP，跳过「已连通(出口 IP)」提示；只有真正探针成功才展示。
+        if (preflight.exitIp) {
+          showNotification(
+            t('proxy_preflight.connected_with_ip', { ip: preflight.exitIp }),
+            'success'
+          );
+        }
+      }
+
+      // 代理已被同类型其它账号占用 → 弹框确认（只弹这一次）：确认后照原流程保存，取消则不落库。
+      // 调用方已确认过（农场换代理确认框里已展示占用提醒、且容器已轮换）时不再重复确认。
+      if (proxyDuplicate.count > 0 && !saveOptions?.proxyDuplicateConfirmed) {
+        // 确认期间先复位 saving（探针阶段可能已置 true），避免保存按钮在确认框背后一直转圈。
+        setAccountSettingsEditor((prev) =>
+          prev && prev.fileName === editor.fileName ? { ...prev, saving: false } : prev
+        );
+        if (!isSaveCurrent()) return;
+        const confirmed = await requestProxyDuplicateConfirmation(
+          showConfirmation,
+          t,
+          proxyDuplicate
+        );
+        if (!isSaveCurrent() || !confirmed) return;
+      }
+
+      if (!isSaveCurrent()) return;
+      const { request, error } = buildPatchRequest(editor);
+      if (!request) {
+        const errorMessage = error?.startsWith('auth_files.') ? t(error) : error || 'Invalid format';
+        // 探针阶段已置 saving=true，这里失败要复位，避免保存按钮永久 loading。
+        setAccountSettingsEditor((prev) =>
+          prev && prev.fileName === editor.fileName ? { ...prev, saving: false } : prev
+        );
+        showNotification(errorMessage, 'error');
         return;
       }
-      // 未变更放行时不做探针、无出口 IP，跳过「已连通(出口 IP)」提示；只有真正探针成功才展示。
-      if (preflight.exitIp) {
-        showNotification(
-          t('proxy_preflight.connected_with_ip', { ip: preflight.exitIp }),
-          'success'
-        );
-      }
-    }
 
-    // 代理已被同类型其它账号占用 → 弹框确认（只弹这一次）：确认后照原流程保存，取消则不落库。
-    // 调用方已确认过（农场换代理确认框里已展示占用提醒、且容器已轮换）时不再重复确认。
-    if (proxyDuplicate.count > 0 && !saveOptions?.proxyDuplicateConfirmed) {
-      // 确认期间先复位 saving（探针阶段可能已置 true），避免保存按钮在确认框背后一直转圈。
-      setAccountSettingsEditor((prev) =>
-        prev && prev.fileName === editor.fileName ? { ...prev, saving: false } : prev
-      );
-      const confirmed = await requestProxyDuplicateConfirmation(
-        showConfirmation,
-        t,
-        proxyDuplicate
-      );
-      if (!confirmed) return;
-    }
+      // prefix / priority / websockets 走 `/auth-files/fields` 原始 JSON 补丁；只在真正
+      // 改动时追加一次请求（与账号设置白名单 PATCH 的字段不重叠，顺序执行不冲突）。
+      const fieldsPatch = buildRawFieldsPatch(editor);
+      const shouldPatchFields = editor.rawJsonAvailable && Object.keys(fieldsPatch).length > 0;
 
-    const { request, error } = buildPatchRequest(editor);
-    if (!request) {
-      const errorMessage = error?.startsWith('auth_files.') ? t(error) : error || 'Invalid format';
-      // 探针阶段已置 saving=true，这里失败要复位，避免保存按钮永久 loading。
-      setAccountSettingsEditor((prev) =>
-        prev && prev.fileName === editor.fileName ? { ...prev, saving: false } : prev
-      );
-      showNotification(errorMessage, 'error');
-      return;
-    }
+      setAccountSettingsEditor((prev) => {
+        if (!prev) return prev;
+        return { ...prev, saving: true };
+      });
 
-    // prefix / priority / websockets 走 `/auth-files/fields` 原始 JSON 补丁；只在真正
-    // 改动时追加一次请求（与账号设置白名单 PATCH 的字段不重叠，顺序执行不冲突）。
-    const fieldsPatch = buildRawFieldsPatch(editor);
-    const shouldPatchFields = editor.rawJsonAvailable && Object.keys(fieldsPatch).length > 0;
-
-    setAccountSettingsEditor((prev) => {
-      if (!prev) return prev;
-      return { ...prev, saving: true };
-    });
-
-    try {
       // 账号设置白名单未改动（仅改了原始字段）时可省略该请求，避免无谓写回。
       if (accountSettingsWhitelistDirty) {
-        await authFilesApi.updateAccountSettings(request);
+        const verified = await verifyTarget(session);
+        check();
+        await authFilesApi.updateAccountSettings(request, verified.target, session.requestScope);
+        if (!isCurrent(session)) return;
+        setAccountSettingsEditor((prev) =>
+          prev ? { ...prev, originalSerializedRequest: JSON.stringify(request, null, 2) } : prev
+        );
+        if (!isSaveCurrent()) return;
       }
       if (shouldPatchFields) {
-        await authFilesApi.patchFields(editor.fileName, fieldsPatch);
+        const verified = await verifyTarget(session);
+        check();
+        await authFilesApi.patchFieldsWithPluginSourceFallback(
+          verified.target, fieldsPatch, verified.sourceIdentities, session.requestScope, check
+        );
+        if (!isCurrent(session)) return;
+        setAccountSettingsEditor((prev) =>
+          prev ? { ...prev, rawJsonObject: { ...prev.rawJsonObject, ...fieldsPatch } } : prev
+        );
       }
-      showNotification(
-        t('auth_files.prefix_proxy_saved_success', { name: request.name }),
-        'success'
-      );
-      await loadFiles();
-      await loadKeyStats();
-      setAccountSettingsEditor(null);
+      if (!isSaveCurrent()) return;
+      await refreshAfterSave(session, request.name);
     } catch (err: unknown) {
+      if (!isCurrent(session)) return;
       const statusCode =
         err && typeof err === 'object' && 'status' in err
           ? (err as { status?: number }).status
@@ -1079,6 +1344,13 @@ export function useAuthFilesAccountSettings(
         if (!prev) return prev;
         return { ...prev, saving: false };
       });
+    } finally {
+      if (saveLock.current === session) {
+        saveLock.current = null;
+        if (isCurrent(session)) {
+          setAccountSettingsEditor((prev) => (prev?.saving ? { ...prev, saving: false } : prev));
+        }
+      }
     }
   };
 

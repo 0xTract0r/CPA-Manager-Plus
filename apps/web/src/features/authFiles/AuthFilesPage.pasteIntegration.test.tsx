@@ -15,6 +15,7 @@ const { mocks } = vi.hoisted(() => {
       list: vi.fn(),
       saveJsonObject: vi.fn(),
       deleteFiles: vi.fn(),
+      deleteFileByName: vi.fn(),
       deleteAll: vi.fn(),
       showNotification: vi.fn(),
       showConfirmation: vi.fn(),
@@ -54,6 +55,10 @@ const { mocks } = vi.hoisted(() => {
         };
       } | null,
       t: (key: string, options?: Record<string, unknown>) => {
+        if (key === 'auth_files.delete_outside_filter_notice') {
+          return `${key}:${options?.total}:${options?.outside}`;
+        }
+        if (key === 'auth_files.batch_delete_confirm') return `${key}:${options?.count}`;
         if (options && typeof options.name === 'string') {
           return `${key}:${options.name}`;
         }
@@ -103,6 +108,7 @@ vi.mock('@/services/api', () => ({
     list: mocks.list,
     saveJsonObject: mocks.saveJsonObject,
     deleteFiles: mocks.deleteFiles,
+    deleteFileByName: mocks.deleteFileByName,
     deleteAll: mocks.deleteAll,
   },
 }));
@@ -117,6 +123,14 @@ vi.mock('@/services/api/usageService', () => ({
   },
 }));
 
+function readAuthState() {
+  return {
+    connectionStatus: mocks.connectionStatus,
+    apiBase: 'http://manager.local:18317',
+    managementKey: 'test-key',
+  };
+}
+
 vi.mock('@/stores', () => ({
   useNotificationStore: (
     selector?: (state: {
@@ -130,18 +144,10 @@ vi.mock('@/stores', () => ({
     };
     return selector ? selector(state) : state;
   },
-  useAuthStore: (
-    selector: (state: {
-      connectionStatus: 'connected' | 'disconnected';
-      apiBase: string;
-      managementKey: string;
-    }) => unknown
-  ) =>
-    selector({
-      connectionStatus: mocks.connectionStatus,
-      apiBase: 'http://manager.local:18317',
-      managementKey: 'test-key',
-    }),
+  useAuthStore: Object.assign(
+    (select: (state: ReturnType<typeof readAuthState>) => unknown) => select(readAuthState()),
+    { getState: readAuthState, subscribe: () => () => undefined },
+  ),
   useThemeStore: (selector: (state: { resolvedTheme: 'dark' }) => unknown) =>
     selector({ resolvedTheme: 'dark' }),
   useQuotaStore: (selector: (state: { codexQuota: Record<string, unknown> }) => unknown) =>
@@ -258,6 +264,9 @@ describe('AuthFilesPage real auth JSON paste flow', () => {
     mocks.list.mockReset();
     mocks.saveJsonObject.mockReset();
     mocks.deleteFiles.mockReset();
+    mocks.deleteFileByName
+      .mockReset()
+      .mockResolvedValue({ deleted: 1, failed: [], files: ['team-codex.json'] });
     mocks.deleteAll.mockReset();
     mocks.showNotification.mockReset();
     mocks.showConfirmation.mockReset();
@@ -662,7 +671,13 @@ describe('AuthFilesPage real auth JSON paste flow', () => {
     mocks.list.mockResolvedValue({
       files: [
         { name: 'plus-codex.json', type: 'codex', authIndex: 'plus', plan_type: 'plus' },
-        { name: 'team-codex.json', type: 'codex', authIndex: 'team', plan_type: 'team' },
+        {
+          name: 'team-codex.json',
+          id: 'team-runtime',
+          type: 'codex',
+          authIndex: 'team',
+          plan_type: 'team',
+        },
         { name: 'qwen.json', type: 'qwen' },
       ],
     });
@@ -709,7 +724,13 @@ describe('AuthFilesPage real auth JSON paste flow', () => {
     mocks.list.mockResolvedValue({
       files: [
         { name: 'plus-codex.json', type: 'codex', authIndex: 'plus', plan_type: 'plus' },
-        { name: 'team-codex.json', type: 'codex', authIndex: 'team', plan_type: 'team' },
+        {
+          name: 'team-codex.json',
+          id: 'team-runtime',
+          type: 'codex',
+          authIndex: 'team',
+          plan_type: 'team',
+        },
         { name: 'qwen.json', type: 'qwen' },
       ],
     });
@@ -760,11 +781,99 @@ describe('AuthFilesPage real auth JSON paste flow', () => {
     });
 
     expect(mocks.deleteAll).not.toHaveBeenCalled();
-    expect(mocks.deleteFiles).toHaveBeenCalledWith(['team-codex.json']);
+    expect(mocks.deleteFiles).not.toHaveBeenCalled();
+    expect(mocks.deleteFileByName).toHaveBeenCalledExactlyOnceWith(
+      'team-runtime',
+      'team-codex.json',
+      expect.any(Function),
+      [
+        {
+          name: 'team-codex.json',
+          runtimeId: 'team-runtime',
+          authIndex: 'team',
+          provider: 'codex',
+        },
+      ],
+      { apiBase: 'http://manager.local:18317', managementKey: 'test-key' }
+    );
 
     await act(async () => {
       renderer!.unmount();
     });
+  });
+
+  it.each([true, false])('discloses hidden files in the toolbar confirmation (plan filter=%s)', async (planFiltered) => {
+    const files = [
+      { name: 'match-one.json', id: 'one', type: 'codex', authIndex: 'one', plan_type: 'team' },
+      { name: 'match-two.json', id: 'two', type: 'codex', authIndex: 'two', plan_type: 'team' },
+      { name: 'prior.json', id: 'prior', type: 'codex', authIndex: 'prior', plan_type: 'plus' },
+    ];
+    mocks.list.mockResolvedValue({ files });
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<AuthFilesPage />); });
+    try {
+      const search = renderer.root.find(
+        (node) => node.type === 'input' && node.props['aria-label'] === 'auth_files.search_label'
+      );
+      act(() => search.props.onChange({ target: { value: 'match-' } }));
+      if (planFiltered) {
+        const plan = renderer.root.findAllByType(Select).find(
+          (node) => node.props.ariaLabel === 'auth_files.codex_plan_filter_label'
+        );
+        if (!plan) throw new Error('Missing plan filter');
+        act(() => plan.props.onChange('team'));
+      }
+      await vi.waitFor(() => {
+        expect(renderer.root.findAll((node) => typeof node.props['data-auth-card'] === 'string')).toHaveLength(2);
+      });
+      const label = planFiltered ? 'auth_files.delete_filtered_result_button' : 'auth_files.delete_all_button';
+      act(() => findButtonByText(renderer, label).props.onClick?.());
+
+      const calls = mocks.showConfirmation.mock.calls;
+      const confirmation = calls[calls.length - 1]?.[0];
+      expect(confirmation).toMatchObject({
+        confirmText: 'common.next',
+        secondConfirmation: { confirmText: 'auth_files.delete_second_action' },
+      });
+      expect(confirmation.message).toBe(
+        planFiltered
+          ? 'auth_files.delete_filtered_result_confirm_file_scope'
+          : 'auth_files.delete_outside_filter_notice:3:1'
+      );
+      expect(mocks.deleteFileByName).not.toHaveBeenCalled();
+      expect(mocks.deleteAll).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => renderer.unmount());
+    }
+  });
+
+  it('counts one physical file when two visible rows share its name', async () => {
+    mocks.list.mockResolvedValue({
+      files: [
+        { name: 'match.json', id: 'first', type: 'codex', authIndex: 'first' },
+        { name: 'match.json', id: 'second', type: 'codex', authIndex: 'second' },
+      ],
+    });
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(<AuthFilesPage />);
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(
+          renderer.root.findAll((node) => typeof node.props['data-auth-card'] === 'string')
+        ).toHaveLength(2);
+      });
+      act(() => findButtonByText(renderer, 'auth_files.delete_all_button').props.onClick?.());
+      const calls = mocks.showConfirmation.mock.calls;
+      expect(calls[calls.length - 1]?.[0]).toMatchObject({
+        message: 'auth_files.batch_delete_confirm:1',
+        confirmText: 'common.next',
+      });
+      expect(mocks.deleteFileByName).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => renderer.unmount());
+    }
   });
 
   it('submits default session paste through modal and uploads converted codex payload', async () => {
@@ -802,7 +911,8 @@ describe('AuthFilesPage real auth JSON paste flow', () => {
           email: 'Session.User+tag@example.com',
           account_id: 'session-account',
           access_token: 'plain-access-token',
-        })
+        }),
+        { apiBase: 'http://manager.local:18317', managementKey: 'test-key' }
       );
     });
     await vi.waitFor(() => {
@@ -871,18 +981,22 @@ describe('AuthFilesPage real auth JSON paste flow', () => {
     });
 
     await vi.waitFor(() => {
-      expect(mocks.saveJsonObject).toHaveBeenCalledWith('sub2api-codex-accounts.codex.json', [
-        expect.objectContaining({
-          type: 'codex',
-          email: 'first@example.com',
-          access_token: 'first-access-token',
-        }),
-        expect.objectContaining({
-          type: 'codex',
-          email: 'second@example.com',
-          access_token: 'second-access-token',
-        }),
-      ]);
+      expect(mocks.saveJsonObject).toHaveBeenCalledWith(
+        'sub2api-codex-accounts.codex.json',
+        [
+          expect.objectContaining({
+            type: 'codex',
+            email: 'first@example.com',
+            access_token: 'first-access-token',
+          }),
+          expect.objectContaining({
+            type: 'codex',
+            email: 'second@example.com',
+            access_token: 'second-access-token',
+          }),
+        ],
+        { apiBase: 'http://manager.local:18317', managementKey: 'test-key' }
+      );
     });
 
     await act(async () => {

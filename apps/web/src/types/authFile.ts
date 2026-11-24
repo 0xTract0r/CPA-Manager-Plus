@@ -16,6 +16,8 @@ export type AuthFileType =
   | 'xai'
   | 'iflow'
   | 'vertex'
+  | 'devin'
+  | 'meta'
   | 'empty'
   | 'unknown';
 
@@ -152,6 +154,7 @@ export interface AuthFileAccountSettingsActivation {
  * 可编辑字段见 `AuthFileAccountSettingsPatchRequest` 白名单。
  */
 export interface AuthFileAccountSettings {
+  editable_fields?: string[];
   proxy_url: string;
   note: string;
   disabled: boolean;
@@ -218,11 +221,11 @@ export interface AuthFileAccountSettingsResponse {
  */
 export interface AuthFileAccountSettingsPatchRequest {
   name: string;
-  proxy_url: string | null;
-  note: string | null;
-  disabled: boolean;
-  extra_headers: AuthFileHeaderMap;
-  refresh_enabled: boolean;
+  proxy_url?: string | null;
+  note?: string | null;
+  disabled?: boolean;
+  extra_headers?: AuthFileHeaderMap;
+  refresh_enabled?: boolean;
   /** 该账号是否启用 codex `fast`（service_tier=priority）；仅对 codex 账号有意义。 */
   fast?: boolean;
   /**
@@ -230,13 +233,13 @@ export interface AuthFileAccountSettingsPatchRequest {
    * 非 claude 账号省略该字段（后端 `*bool` 指针 nil=不改），避免写入无意义值。
    */
   farm_enrolled?: boolean;
-  transport_profile: string | Record<string, unknown> | null;
-  tls_profile: string | Record<string, unknown> | null;
+  transport_profile?: string | Record<string, unknown> | null;
+  tls_profile?: string | Record<string, unknown> | null;
 }
 
 export interface AuthFileItem {
-  name: string;
   id?: string;
+  name: string;
   label?: string;
   email?: string;
   account?: string;
@@ -247,6 +250,7 @@ export interface AuthFileItem {
   authIndex?: string | number | null;
   runtimeOnly?: boolean | string;
   disabled?: boolean;
+  weight?: number;
   unavailable?: boolean;
   status?: string;
   statusMessage?: string;
