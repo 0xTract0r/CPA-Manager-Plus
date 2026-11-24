@@ -31,7 +31,6 @@ import {
   isMetaDcaCredential,
   providersApi,
   serializeMetaProviderKey,
-  verifyClaudeFingerprintInRawConfig,
 } from './providers';
 
 beforeEach(() => {
@@ -550,7 +549,7 @@ describe('providersApi v1.16 provider fields', () => {
     ]);
   });
 
-  it('serializes Claude fingerprint-profile without creating legacy cch fields', async () => {
+  it('does not write legacy identity settings for a new Claude configuration', async () => {
     mocks.get.mockResolvedValue({ 'claude-api-key': [] });
     mocks.put.mockResolvedValue({});
 
@@ -560,7 +559,7 @@ describe('providersApi v1.16 provider fields', () => {
     });
 
     expect(mocks.put).toHaveBeenLastCalledWith('/claude-api-key', [
-      { 'api-key': 'key', 'fingerprint-profile': 'claude-code-cli' },
+      { 'api-key': 'key' },
     ]);
   });
 
@@ -643,62 +642,33 @@ describe('providersApi v1.16 provider fields', () => {
     ]);
   });
 
-  it('preserves raw legacy cch signing when the user explicitly enables the fingerprint profile', async () => {
-    mocks.get.mockResolvedValue({
-      'claude-api-key': [
-        {
-          'api-key': 'claude-key',
-          'base-url': 'https://api.anthropic.com',
-          'experimental-cch-signing': true,
-        },
-      ],
-    });
+  it('preserves raw aliases and legacy fields even if a typed Claude update requests a change', async () => {
+    const existing = {
+      'api-key': 'fixture-key',
+      fingerprint_profile: 'legacy-fixture',
+      experimentalCchSigning: false,
+      weight: 1,
+    };
+    const sibling = { 'api-key': 'sibling-key', 'fingerprint-profile': 'sibling-fixture' };
+    mocks.get.mockResolvedValue({ 'claude-api-key': [existing, sibling] });
     mocks.put.mockResolvedValue({});
-
     await providersApi.updateClaudeConfig(
-      { apiKey: 'claude-key', baseUrl: 'https://api.anthropic.com' },
-      {
-        apiKey: 'claude-key',
-        baseUrl: 'https://api.anthropic.com',
-        fingerprintProfile: 'claude-code-cli',
-      }
+      { apiKey: 'fixture-key' },
+      { apiKey: 'fixture-key', fingerprintProfile: '', weight: 2 }
     );
-
     expect(mocks.put).toHaveBeenLastCalledWith('/claude-api-key', [
-      {
-        'api-key': 'claude-key',
-        'base-url': 'https://api.anthropic.com',
-        'fingerprint-profile': 'claude-code-cli',
-        'experimental-cch-signing': true,
-      },
+      { ...existing, weight: 2 },
+      sibling,
     ]);
   });
 
-  it('removes fingerprint-profile and legacy cch when the user explicitly selects the default profile', async () => {
-    mocks.get.mockResolvedValue({
-      'claude-api-key': [
-        {
-          'api-key': 'claude-key',
-          'base-url': 'https://api.anthropic.com',
-          'fingerprint-profile': 'claude-code-cli',
-          'experimental-cch-signing': true,
-        },
-      ],
-    });
-    mocks.put.mockResolvedValue({});
-
-    await providersApi.updateClaudeConfig(
-      {
-        apiKey: 'claude-key',
-        baseUrl: 'https://api.anthropic.com',
-        fingerprintProfile: 'claude-code-cli',
-      },
-      { apiKey: 'claude-key', baseUrl: 'https://api.anthropic.com', fingerprintProfile: '' }
+  it('leaves the Claude list intact when raw configuration is unavailable', async () => {
+    const unavailable = new Error('raw configuration unavailable');
+    mocks.get.mockRejectedValue(unavailable);
+    await expect(providersApi.saveClaudeConfigs([{ apiKey: 'fixture-key' }])).rejects.toThrow(
+      unavailable
     );
-
-    expect(mocks.put).toHaveBeenLastCalledWith('/claude-api-key', [
-      { 'api-key': 'claude-key', 'base-url': 'https://api.anthropic.com' },
-    ]);
+    expect(mocks.put).not.toHaveBeenCalled();
   });
 
   it('preserves unknown future fingerprint-profile values on unrelated edits', async () => {
@@ -1792,146 +1762,6 @@ describe('providersApi optimistic provider mutations', () => {
         ],
       },
     ]);
-  });
-});
-
-describe('verifyClaudeFingerprintInRawConfig', () => {
-  const relayRecords = [
-    {
-      'api-key': 'same-key',
-      'base-url': 'https://relay.example',
-      'proxy-url': 'http://proxy-a',
-    },
-    {
-      'api-key': 'same-key',
-      'base-url': 'https://relay.example',
-      'proxy-url': 'http://proxy-b',
-      'fingerprint-profile': 'claude-code-cli',
-    },
-  ];
-
-  it('verifies a create against the appended record even with duplicate apiKey + baseUrl', () => {
-    expect(
-      verifyClaudeFingerprintInRawConfig(relayRecords, 'claude-code-cli', {
-        mode: 'create',
-        apiKey: 'same-key',
-        baseUrl: 'https://relay.example',
-      })
-    ).toBe('confirmed');
-  });
-
-  it('verifies a create against the appended record for header-only duplicates', () => {
-    const records = [
-      { 'base-url': 'https://relay.example', headers: { 'x-api-key': 'A' } },
-      {
-        'base-url': 'https://relay.example',
-        headers: { 'x-api-key': 'B' },
-        'fingerprint-profile': 'claude-code-cli',
-      },
-    ];
-    expect(
-      verifyClaudeFingerprintInRawConfig(records, 'claude-code-cli', {
-        mode: 'create',
-        baseUrl: 'https://relay.example',
-      })
-    ).toBe('confirmed');
-  });
-
-  it('reports not-found when the appended create record fails the identity sanity check', () => {
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [{ 'api-key': 'other-key', 'base-url': 'https://relay.example' }],
-        'claude-code-cli',
-        { mode: 'create', apiKey: 'same-key', baseUrl: 'https://relay.example' }
-      )
-    ).toBe('not-found');
-  });
-
-  it('verifies an edit positionally and falls back to the new identity', () => {
-    expect(
-      verifyClaudeFingerprintInRawConfig(relayRecords, 'claude-code-cli', {
-        mode: 'edit',
-        index: 1,
-        apiKey: 'same-key',
-        baseUrl: 'https://relay.example',
-      })
-    ).toBe('confirmed');
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [
-          ...relayRecords,
-          {
-            'api-key': 'moved-key',
-            'base-url': 'https://relay.example',
-            'fingerprint-profile': 'claude-code-cli',
-          },
-        ],
-        'claude-code-cli',
-        { mode: 'edit', index: 0, apiKey: 'moved-key', baseUrl: 'https://relay.example' }
-      )
-    ).toBe('confirmed');
-  });
-
-  it('only confirms an explicit Default when the raw field is really gone', () => {
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [{ 'api-key': 'k', 'base-url': 'https://relay.example' }],
-        '',
-        { mode: 'edit', index: 0 }
-      )
-    ).toBe('confirmed');
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [
-          {
-            'api-key': 'k',
-            'base-url': 'https://relay.example',
-            'fingerprint-profile': 'claude-desktop',
-          },
-        ],
-        '',
-        { mode: 'edit', index: 0 }
-      )
-    ).toBe('not-applied');
-  });
-
-  it('does not confirm a CLI request when the raw profile is missing or unknown', () => {
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [{ 'api-key': 'k', 'base-url': 'https://relay.example' }],
-        'claude-code-cli',
-        { mode: 'edit', index: 0 }
-      )
-    ).toBe('not-applied');
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [
-          {
-            'api-key': 'k',
-            'base-url': 'https://relay.example',
-            'fingerprint-profile': 'claude-desktop',
-          },
-        ],
-        'claude-code-cli',
-        { mode: 'edit', index: 0 }
-      )
-    ).toBe('not-applied');
-  });
-
-  it('accepts the canonical oauth-cli alias in the raw read-back', () => {
-    expect(
-      verifyClaudeFingerprintInRawConfig(
-        [
-          {
-            'api-key': 'k',
-            'base-url': 'https://relay.example',
-            'fingerprint-profile': 'oauth-cli',
-          },
-        ],
-        'claude-code-cli',
-        { mode: 'edit', index: 0 }
-      )
-    ).toBe('confirmed');
   });
 });
 

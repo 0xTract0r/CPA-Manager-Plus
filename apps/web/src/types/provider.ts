@@ -174,12 +174,9 @@ export interface ProviderKeyConfig {
   cloak?: CloakConfig;
   authIndex?: string;
   disableCooling?: boolean | null;
+  /** Legacy read-back value. Provider editors do not write this field. */
   fingerprintProfile?: ClaudeFingerprintProfile;
-  /**
-   * @deprecated CPA compatibility only. Do not use for new writes;
-   * use {@link fingerprintProfile} instead. Kept so older configs that
-   * carry `experimental-cch-signing` round-trip losslessly.
-   */
+  /** Legacy read-back value kept for compatibility. */
   experimentalCchSigning?: boolean;
   rebuildMidSystemMessage?: boolean;
 }

@@ -9,7 +9,6 @@ import {
 import {
   buildApiKeyEntry,
   buildCodexResponsesEndpoint,
-  resolveClaudeFingerprintSelection,
   toCommittedOpenAIProviderSnapshot,
 } from './utils';
 
@@ -156,20 +155,5 @@ describe('provider utils', () => {
 
     expect(committed).toEqual({ name: 'thinking-model' });
     expect(hasModelThinkingLevelsEditMarker(committed)).toBe(false);
-  });
-});
-
-describe('resolveClaudeFingerprintSelection', () => {
-  it('keeps an untouched fingerprint untouched when Default is re-picked', () => {
-    expect(resolveClaudeFingerprintSelection(undefined, '')).toBeUndefined();
-    expect(resolveClaudeFingerprintSelection(undefined, 'claude-code-cli')).toBe('claude-code-cli');
-  });
-
-  it('only reaches an explicit Default through Claude Code CLI first', () => {
-    expect(resolveClaudeFingerprintSelection('claude-code-cli', '')).toBe('');
-    expect(resolveClaudeFingerprintSelection('', '')).toBe('');
-    expect(resolveClaudeFingerprintSelection('claude-code-cli', 'claude-code-cli')).toBe(
-      'claude-code-cli'
-    );
   });
 });
