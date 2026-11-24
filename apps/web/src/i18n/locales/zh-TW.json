@@ -4524,7 +4524,7 @@
     "auto_refresh_waiting_schedule": "等待排程",
     "auto_refresh_configure": "前往設定",
     "auto_refresh_running": "重新整理中…",
-    "refresh_now": "立即重新整理"
+    "refresh_now": "重新讀取已儲存快照"
   },
   "codex_reauth": {
     "connection_rejected": "所選憑證的連線無法使用，請檢查其連線設定後重試。",

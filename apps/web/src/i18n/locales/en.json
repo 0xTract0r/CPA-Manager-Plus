@@ -4528,7 +4528,7 @@
     "auto_refresh_waiting_schedule": "Waiting for schedule",
     "auto_refresh_configure": "Go to configuration",
     "auto_refresh_running": "Refreshing…",
-    "refresh_now": "Refresh now"
+    "refresh_now": "Reload saved snapshots"
   },
   "codex_reauth": {
     "connection_rejected": "The connection for the selected credential is unavailable. Check its configured connection and try again.",

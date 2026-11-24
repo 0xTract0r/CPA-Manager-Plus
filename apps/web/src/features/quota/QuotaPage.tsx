@@ -373,12 +373,7 @@ export function QuotaPage() {
     setPageRefreshInFlight(true);
     setError('');
     try {
-      const [, , refreshedStatus] = await Promise.all([
-        loadConfig(),
-        loadFiles(),
-        quotaSnapshotsApi.refresh({}),
-      ]);
-      setQuotaSnapshotStatus(refreshedStatus);
+      await Promise.all([loadConfig(), loadFiles(), loadQuotaSnapshotStatus()]);
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : t('notification.refresh_failed');
       setError(errorMessage);
@@ -386,7 +381,7 @@ export function QuotaPage() {
       pageRefreshInFlightRef.current = false;
       setPageRefreshInFlight(false);
     }
-  }, [disableControls, loadConfig, loadFiles, t]);
+  }, [disableControls, loadConfig, loadFiles, loadQuotaSnapshotStatus, t]);
 
   useEffect(() => {
     loadFiles();

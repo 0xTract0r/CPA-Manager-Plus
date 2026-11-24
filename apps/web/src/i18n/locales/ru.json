@@ -4513,7 +4513,7 @@
     "auto_refresh_waiting_schedule": "Ожидание расписания",
     "auto_refresh_configure": "Перейти к настройкам",
     "auto_refresh_running": "Обновление…",
-    "refresh_now": "Обновить сейчас"
+    "refresh_now": "Перечитать сохранённые снимки"
   },
   "codex_reauth": {
     "connection_rejected": "Подключение выбранных учётных данных недоступно. Проверьте настройки подключения и попробуйте снова.",
