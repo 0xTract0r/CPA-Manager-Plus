@@ -538,10 +538,13 @@ const resolveModifiedDate = (item: AuthFileItem): Date | null => {
   const raw = item['modtime'] ?? item.modified;
   if (!raw) return null;
   const asNumber = Number(raw);
+  if (asNumber === 0) return null;
   const date =
     Number.isFinite(asNumber) && !Number.isNaN(asNumber)
       ? new Date(asNumber < 1e12 ? asNumber * 1000 : asNumber)
       : (parseTimestamp(raw) ?? new Date(String(raw)));
+  // A zero Go time in file metadata represents an unknown modification date.
+  if (date.getTime() === Date.parse('0001-01-01T00:00:00Z')) return null;
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
