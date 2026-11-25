@@ -35,6 +35,7 @@ describe('Vertex single-record identity', () => {
     await providersApi.updateVertexConfig(original, value);
     const saved = apiMock.put.mock.calls[0][1];
     expect(saved[0]).toEqual(sentinel);
+    expect(saved[1]).not.toHaveProperty('auth-index');
     expect(saved[1]).toMatchObject({
       'api-key': key,
       'base-url': base,
@@ -42,6 +43,16 @@ describe('Vertex single-record identity', () => {
       unknown: 7,
     });
   });
+  it('preserves a stored index under its original field name', async () => {
+    apiMock.get.mockResolvedValue({
+      'vertex-api-key': [{ 'api-key': key, 'base-url': base, auth_index: original.authIndex }],
+    });
+    await providersApi.updateVertexConfig(original, value);
+    const target = apiMock.put.mock.calls[0][1][0];
+    expect(target.auth_index).toBe(original.authIndex);
+    expect(target).not.toHaveProperty('auth-index');
+  });
+
   for (const [name, rows] of [
     [
       'duplicate raw identity',

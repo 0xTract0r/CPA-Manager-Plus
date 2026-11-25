@@ -1135,8 +1135,13 @@ export const providersApi = {
       return replaceLatestProviderRecord(
         latestItems,
         (record) => record === target,
-        serializeVertexKey(value),
-        (raw, payload) => mergeProviderKeyPayload(raw, payload, VERTEX_KEY_FIELDS)
+        serializeVertexKey({ ...value, authIndex: undefined }),
+        (raw, payload) => {
+          const updated = mergeProviderKeyPayload(raw, payload, VERTEX_KEY_FIELDS);
+          // 列表可返回运行时生成的索引；编辑表单只保留原配置实际存储的索引。
+          preserveOmittedRawField(raw, payload, updated, AUTH_INDEX_FIELDS);
+          return updated;
+        }
       );
     }),
 
