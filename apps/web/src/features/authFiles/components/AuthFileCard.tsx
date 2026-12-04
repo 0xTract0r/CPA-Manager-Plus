@@ -405,6 +405,7 @@ export function AuthFileCard(props: AuthFileCardProps) {
   // codex `fast`（service_tier=priority）已开启徽标：只读内联 account_settings.fast，
   // 仅对 codex 账号展示；复用现有 codexStatusBadge/info pill 样式，不新造样式体系。
   const inlineAccountSettings = file.account_settings ?? file.accountSettings;
+  const isUltrafastEnabled = resolvedProvider === 'codex' && inlineAccountSettings?.ultrafast === true;
   const isFastEnabled = resolvedProvider === 'codex' && inlineAccountSettings?.fast === true;
 
   // Phase 2 账号级速度读数（中位首 token · 耗时 · TPS）。codex 账号优先展示；其它 provider
@@ -545,7 +546,12 @@ export function AuthFileCard(props: AuthFileCardProps) {
                     </span>
                   );
                 })}
-                {isFastEnabled && (
+                {isUltrafastEnabled && (
+                  <span className={`${styles.codexStatusBadge} ${styles.codexStatusBadgeInfo}`} title={t('auth_files.ultrafast_hint')}>
+                    Ultrafast
+                  </span>
+                )}
+                {isFastEnabled && !isUltrafastEnabled && (
                   <span
                     className={`${styles.codexStatusBadge} ${styles.codexStatusBadgeInfo}`}
                     title={t('auth_files.account_settings_fast_badge_title', {

@@ -59,6 +59,7 @@ export type AccountSettingsEditorField =
   | 'disabled'
   | 'refreshEnabled'
   | 'fast'
+  | 'ultrafast'
   | 'farmEnrolled'
   | 'extraHeadersText'
   | 'transportProfileText'
@@ -168,6 +169,8 @@ export type AccountSettingsEditorState = {
   refreshEnabled: boolean;
   /** 该账号是否启用 codex `fast`（service_tier=priority）；仅对 codex 账号生效。 */
   fast: boolean;
+  ultrafast?: boolean;
+  ultrafastEligible?: boolean;
   /**
    * 农场契约字段（TR8）：账号级农场纳管开关（`farm_enrolled`）。老号默认
    * false（免疫农场治理：不受咬合门/自动供给/平台分流管辖），operator 显式
@@ -340,6 +343,7 @@ const normalizeSettings = (
   disabled: settings?.disabled === true,
   refresh_enabled: settings?.refresh_enabled !== false,
   fast: settings?.fast === true,
+  ...(settings?.ultrafast_eligible ? { ultrafast: settings.ultrafast === true } : {}),
   // 农场是 Claude 专属能力：仅对 claude 账号带 farm_enrolled 字段。这里必须与
   // buildPatchRequest 的省略逻辑保持一致，否则「原始序列化」与「当前序列化」
   // 会因该字段有无而恒不相等，导致非 claude 账号误判为 dirty。
@@ -384,6 +388,7 @@ const buildPatchRequest = (
       disabled: editor.disabled,
       refresh_enabled: editor.refreshEnabled,
       fast: editor.fast,
+      ...(editor.ultrafastEligible ? { ultrafast: editor.ultrafast === true } : {}),
       ...(isClaudeProvider ? { farm_enrolled: editor.farmEnrolled } : {}),
       extra_headers: parsedHeaders.value || {},
       transport_profile: parsedTransportProfile.value,
@@ -576,6 +581,8 @@ export function useAuthFilesAccountSettings(
       disabled: settings?.disabled === true,
       refreshEnabled: settings?.refresh_enabled !== false,
       fast: settings?.fast === true,
+      ultrafastEligible: settings?.ultrafast_eligible === true,
+      ultrafast: settings?.ultrafast === true,
       farmEnrolled: settings?.farm_enrolled === true,
       managedHeaders: settings?.managed_headers || {},
       managedHeaderState: settings?.managed_header_state || null,
@@ -640,6 +647,8 @@ export function useAuthFilesAccountSettings(
       disabled: inlineSettings?.disabled === true,
       refreshEnabled: inlineSettings?.refresh_enabled !== false,
       fast: inlineSettings?.fast === true,
+      ultrafastEligible: inlineSettings?.ultrafast_eligible === true,
+      ultrafast: inlineSettings?.ultrafast === true,
       farmEnrolled: inlineSettings?.farm_enrolled === true,
       managedHeaders: inlineSettings?.managed_headers || {},
       managedHeaderState: inlineSettings?.managed_header_state || null,
@@ -720,6 +729,7 @@ export function useAuthFilesAccountSettings(
       if (field === 'note') return { ...prev, note: String(value) };
       if (field === 'disabled') return { ...prev, disabled: Boolean(value) };
       if (field === 'refreshEnabled') return { ...prev, refreshEnabled: Boolean(value) };
+      if (field === 'ultrafast') return { ...prev, ultrafast: Boolean(value) };
       if (field === 'fast') return { ...prev, fast: Boolean(value) };
       if (field === 'farmEnrolled') return { ...prev, farmEnrolled: Boolean(value) };
       if (field === 'extraHeadersText') {

@@ -778,6 +778,8 @@
     "health_check_error_provider_missing": "提供商配置已不存在"
   },
   "auth_files": {
+    "ultrafast_confirm": "为此账号开启 Ultrafast？",
+    "ultrafast_hint": "支持的模型将始终使用 Ultrafast，包括已有对话，消耗更多额度。其他模型沿用普通极速设置。",
     "title": "认证文件管理",
     "title_section": "认证文件",
     "description": "这里管理各 AI 服务的登录文件，例如 Qwen、Gemini、Vertex。上传后，对应服务就可以在面板中使用。",
@@ -2349,6 +2351,8 @@
     "newest": "最新"
   },
   "monitoring": {
+    "ultrafast_outbound": "出站 Ultrafast",
+    "ultrafast_outbound_hint": "CPA 向上游发送了 service_tier=ultrafast。",
     "eyebrow": "Runtime Overview",
     "title": "请求监控",
     "subtitle": "这里统计模型请求、账号、渠道和预估花费。模型请求不等同于业务请求；任务数为系统估算，仅供参考。",
