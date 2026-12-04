@@ -57,7 +57,7 @@ func TelemetryFromJSON(raw string) *Telemetry {
 	}
 	if f := t.FastContext; f != nil {
 		switch f.UpstreamRequestServiceTier {
-		case "auto", "default", "priority", "flex":
+		case "auto", "default", "priority", "ultrafast", "flex":
 		default:
 			f.UpstreamRequestServiceTier = "unknown"
 		}

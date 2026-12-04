@@ -67,3 +67,10 @@ func TestTelemetryRealtimeExportDedup(t *testing.T) {
 		t.Fatal("negative observation accepted")
 	}
 }
+
+func TestTelemetryKeepsOutboundUltrafastFromAccount(t *testing.T) {
+	telemetry := TelemetryFromJSON(`{"version":2,"attempt_id":"fixture","fast_context":{"schema_version":1,"request_kind":"serving","upstream_request_service_tier":"ultrafast","tier_source":"account"}}`)
+	if telemetry == nil || telemetry.FastContext == nil || telemetry.FastContext.UpstreamRequestServiceTier != "ultrafast" {
+		t.Fatal("account Ultrafast was lost on ingest")
+	}
+}

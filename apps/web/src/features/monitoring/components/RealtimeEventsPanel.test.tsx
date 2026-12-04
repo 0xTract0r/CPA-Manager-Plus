@@ -58,6 +58,7 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.reasoning_service_short': 'Reasoning / Tier',
     'monitoring.realtime_reasoning_label': 'Reasoning',
     'monitoring.realtime_service_label': 'Service',
+    'monitoring.ultrafast_outbound': 'Outbound Ultrafast',
     'monitoring.codex_fast_requested': 'Fast request',
     'monitoring.codex_fast_outbound_client': 'Client',
     'monitoring.codex_fast_outbound_account': 'Fast outbound · CPA',
@@ -572,6 +573,20 @@ describe('RealtimeEventsPanel', () => {
     );
     expect(markup).toContain('Fast request');
     expect(markup).toContain('This does not guarantee faster output. Source: Client.');
+  });
+
+  it('shows account-selected Ultrafast alongside a legacy client’s auto tier', () => {
+    const markup = renderPanel(baseRow({
+      provider: 'codex', serviceTier: 'auto',
+      telemetry: {
+        version: 2, attempt_id: 'account-ultrafast', started_at_ms: 1, ended_at_ms: 2,
+        transport: 'websocket', observation_kind: 'http_body', observed_stages: ['executor'],
+        fast_context: {schema_version: 1, upstream_request_service_tier: 'ultrafast',
+          server_fast_enabled: true, tier_source: 'account', request_kind: 'serving'},
+      },
+    }));
+    expect(markup).toContain('Service: auto');
+    expect(markup).toContain('Outbound Ultrafast');
   });
 
   it('shows when CPA blocks a client Fast request', () => {
