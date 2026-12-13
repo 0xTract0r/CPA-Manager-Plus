@@ -58,6 +58,8 @@ type Aggregate = usageevent.Aggregate
 type ModelStat = usageevent.ModelStat
 type RecentFailure = usageevent.RecentFailure
 type AnalyticsFilter = usageevent.AnalyticsFilter
+type UsageSeries = usageevent.UsageSeries
+type SeriesOptions = usageevent.SeriesOptions
 type TimelinePoint = usageevent.TimelinePoint
 type LatencyPercentiles = usageevent.LatencyPercentiles
 type LatencySummary = usageevent.LatencySummary
@@ -414,8 +416,8 @@ func (s *Store) ModelStatsWithFilter(ctx context.Context, filter AnalyticsFilter
 	return s.UsageEvents.ModelStatsWithFilter(ctx, filter, limit)
 }
 
-func (s *Store) TimelineWithFilter(ctx context.Context, filter AnalyticsFilter, granularity string, location *time.Location) ([]TimelinePoint, error) {
-	return s.UsageEvents.TimelineWithFilter(ctx, filter, granularity, location)
+func (s *Store) UsageSeriesWithFilter(ctx context.Context, filter AnalyticsFilter, opts SeriesOptions) (UsageSeries, error) {
+	return s.UsageEvents.UsageSeriesWithFilter(ctx, filter, opts)
 }
 
 func (s *Store) LatencyPercentilesWithFilter(ctx context.Context, filter AnalyticsFilter, granularity string, location *time.Location) ([]LatencyPercentiles, error) {

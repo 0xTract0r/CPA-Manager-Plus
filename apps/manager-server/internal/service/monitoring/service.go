@@ -657,26 +657,33 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 		Granularity:   granularity,
 	}
 
-	// summaryTotalCalls caches the count(*) computed for the summary so the
+	// summaryTotalCalls caches the total computed for the summary so the
 	// events page can reuse it as total_count without a second table scan
 	// (summary and events use the exact same filter).
 	var summaryTotalCalls int64
 	summaryComputed := false
 
 	var modelStats []store.ModelStat
-	needsModelStats := req.Include.Summary || req.Include.ModelShare || req.Include.ModelStats
-	if needsModelStats {
+	needsTimeline := req.Include.Timeline || req.Include.AnomalyPoints
+	if !req.Include.Summary && (req.Include.ModelShare || req.Include.ModelStats) {
 		modelStats, err = s.store.ModelStatsWithFilter(ctx, filter, 0)
 		if err != nil {
 			return Response{}, err
 		}
 	}
-
 	var taskBuckets []store.TaskBucket
-	if req.Include.Summary || req.Include.TaskBuckets {
+	var taskCount, taskFailures int64
+
+	if req.Include.TaskBuckets {
 		taskBuckets, err = s.store.TaskBucketsWithFilter(ctx, filter)
 		if err != nil {
 			return Response{}, err
+		}
+		taskCount = int64(len(taskBuckets))
+		for _, b := range taskBuckets {
+			if b.Failure > 0 {
+				taskFailures++
+			}
 		}
 	}
 
@@ -739,85 +746,74 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 			return err
 		})
 	}
-	if req.Include.Summary {
+	if req.Include.Summary || needsTimeline {
 		group.Go(func() error {
-			agg, err := s.store.AggregateWithFilter(groupCtx, filter)
+			bucket := ""
+			if needsTimeline {
+				bucket = granularity
+			}
+			series, err := s.store.UsageSeriesWithFilter(groupCtx, filter, store.SeriesOptions{
+				Granularity: bucket, Location: location, Summary: req.Include.Summary,
+				TaskCounts:   req.Include.Summary && !req.Include.TaskBuckets,
+				ChannelShare: req.Include.Summary && req.Include.ChannelShare,
+				APIKeyStats:  req.Include.Summary && req.Include.APIKeyStats,
+			})
 			if err != nil {
 				return err
 			}
-			latencySummary, err := s.store.LatencySummaryWithFilter(groupCtx, filter)
-			if err != nil {
-				return err
-			}
-			rollingFilter := filter
-			rollingFilter.FromMS = nowMS - recentWindowMS
-			rollingFilter.ToMS = nowMS
-			rollingAgg, err := s.store.AggregateWithFilter(groupCtx, rollingFilter)
-			if err != nil {
-				return err
-			}
-			activeDays, err := s.store.ActiveDaysWithFilter(groupCtx, filter, location)
-			if err != nil {
-				return err
-			}
-			zeroTokenModels, err := s.store.ZeroTokenModelsWithFilter(groupCtx, filter)
-			if err != nil {
-				return err
-			}
-			summary = buildSummary(agg, latencySummary, rollingAgg, activeDays, modelStats, taskBuckets, prices, zeroTokenModels)
-			summaryTotalCalls = agg.TotalCalls
-			summaryComputed = true
-
-			// Period-over-period comparison reuses the same filter over the
-			// immediately preceding window [FromMS-window, FromMS). Gated behind
-			// an explicit flag so other analytics consumers avoid the extra
-			// queries.
-			if req.Include.SummaryComparison {
-				windowMS := req.ToMS - req.FromMS
-				if prevFrom := req.FromMS - windowMS; prevFrom > 0 {
-					prevFilter := filter
-					prevFilter.FromMS = prevFrom
-					prevFilter.ToMS = req.FromMS
-					prevAgg, err := s.store.AggregateWithFilter(groupCtx, prevFilter)
-					if err != nil {
-						return err
-					}
-					prevModelStats, err := s.store.ModelStatsWithFilter(groupCtx, prevFilter, 0)
-					if err != nil {
-						return err
-					}
-					summaryComparison = &SummaryComparison{
-						FromMS:       prevFrom,
-						ToMS:         req.FromMS,
-						TotalCalls:   prevAgg.TotalCalls,
-						SuccessCalls: prevAgg.SuccessCalls,
-						FailureCalls: prevAgg.FailureCalls,
-						SuccessRate:  ratio(prevAgg.SuccessCalls, prevAgg.TotalCalls),
-						TotalTokens:  prevAgg.TotalTokens,
-						TotalCost:    sumCost(prevModelStats, prices),
-					}
+			if needsTimeline {
+				built := buildTimeline(series.Points, series.Percentiles, granularity, location, prices)
+				if req.Include.Timeline {
+					timeline = built
 				}
+				if req.Include.AnomalyPoints {
+					anomalyPoints = buildAnomalyPoints(built, granularity)
+				}
+			}
+			if req.Include.Summary {
+				modelStats = series.Models
+				if !req.Include.TaskBuckets {
+					taskCount, taskFailures = series.TaskCount, series.TaskFailures
+				}
+				if req.Include.ChannelShare {
+					channelShare = buildChannelShare(series.Channels, prices)
+				}
+				if req.Include.APIKeyStats {
+					apiKeyStats = buildAPIKeyStats(series.APIKeys, prices)
+				}
+				rollingFilter := filter
+				rollingFilter.FromMS = nowMS - recentWindowMS
+				rollingFilter.ToMS = nowMS
+				rollingAgg, err := s.store.AggregateWithFilter(groupCtx, rollingFilter)
+				if err != nil {
+					return err
+				}
+				summary = buildSummary(series, rollingAgg, taskCount, taskFailures, prices)
+				summaryTotalCalls = series.Totals.TotalCalls
+				summaryComputed = true
 			}
 			return nil
 		})
 	}
-	if req.Include.Timeline || req.Include.AnomalyPoints {
+	// 上期的分模型统计已包含全部调用和令牌数，不再额外执行一次全时段汇总。
+	if prevFrom := req.FromMS - (req.ToMS - req.FromMS); req.Include.Summary && req.Include.SummaryComparison && prevFrom > 0 {
 		group.Go(func() error {
-			points, err := s.store.TimelineWithFilter(groupCtx, filter, granularity, location)
+			prevFilter := filter
+			prevFilter.FromMS = prevFrom
+			prevFilter.ToMS = req.FromMS
+			stats, err := s.store.ModelStatsWithFilter(groupCtx, prevFilter, 0)
 			if err != nil {
 				return err
 			}
-			percentiles, err := s.store.LatencyPercentilesWithFilter(groupCtx, filter, granularity, location)
-			if err != nil {
-				return err
+			prev := &SummaryComparison{FromMS: prevFrom, ToMS: req.FromMS, TotalCost: sumCost(stats, prices)}
+			for _, stat := range stats {
+				prev.TotalCalls += stat.Calls
+				prev.SuccessCalls += stat.SuccessCalls
+				prev.TotalTokens += stat.TotalTokens
 			}
-			built := buildTimeline(points, percentiles, granularity, location, prices)
-			if req.Include.Timeline {
-				timeline = built
-			}
-			if req.Include.AnomalyPoints {
-				anomalyPoints = buildAnomalyPoints(built, granularity)
-			}
+			prev.FailureCalls = prev.TotalCalls - prev.SuccessCalls
+			prev.SuccessRate = ratio(prev.SuccessCalls, prev.TotalCalls)
+			summaryComparison = prev
 			return nil
 		})
 	}
@@ -841,7 +837,7 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 			return nil
 		})
 	}
-	if req.Include.ChannelShare {
+	if !req.Include.Summary && req.Include.ChannelShare {
 		group.Go(func() error {
 			stats, err := s.store.ChannelModelStatsWithFilter(groupCtx, filter)
 			if err != nil {
@@ -891,7 +887,7 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 			return nil
 		})
 	}
-	if req.Include.APIKeyStats {
+	if !req.Include.Summary && req.Include.APIKeyStats {
 		group.Go(func() error {
 			stats, err := s.store.APIKeyModelStatsWithFilter(groupCtx, filter)
 			if err != nil {
@@ -1295,19 +1291,12 @@ func resolveAnalyticsLocation(timeZone string) (*time.Location, error) {
 	return location, nil
 }
 
-func buildSummary(agg store.Aggregate, latencySummary store.LatencySummary, rolling store.Aggregate, activeDays int64, modelStats []store.ModelStat, taskBuckets []store.TaskBucket, prices map[string]store.ModelPrice, zeroTokenModels []string) *Summary {
-	dayCount := activeDays
+func buildSummary(series store.UsageSeries, rolling store.Aggregate, taskCount, taskFailures int64, prices map[string]store.ModelPrice) *Summary {
+	agg, latencySummary, dayCount := series.Totals, series.Latency, series.ActiveDays
 	if dayCount <= 0 {
 		dayCount = 1
 	}
-	taskFailures := int64(0)
-	for _, bucket := range taskBuckets {
-		if bucket.Failure > 0 {
-			taskFailures++
-		}
-	}
-	approxTasks := int64(len(taskBuckets))
-	totalCost := sumCost(modelStats, prices)
+	totalCost := sumCost(series.Models, prices)
 	return &Summary{
 		TotalCalls:            agg.TotalCalls,
 		SuccessCalls:          agg.SuccessCalls,
@@ -1330,10 +1319,10 @@ func buildSummary(agg store.Aggregate, latencySummary store.LatencySummary, roll
 		TPM30M:                float64(rolling.TotalTokens) / 30,
 		AvgDailyRequests:      float64(agg.TotalCalls) / float64(dayCount),
 		AvgDailyTokens:        float64(agg.TotalTokens) / float64(dayCount),
-		ApproxTasks:           approxTasks,
+		ApproxTasks:           taskCount,
 		ApproxTaskFailures:    taskFailures,
-		ApproxTaskSuccessRate: ratio(approxTasks-taskFailures, approxTasks),
-		ZeroTokenModels:       zeroTokenModels,
+		ApproxTaskSuccessRate: ratio(taskCount-taskFailures, taskCount),
+		ZeroTokenModels:       series.ZeroTokenModels,
 	}
 }
 
