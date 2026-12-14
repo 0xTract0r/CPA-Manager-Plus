@@ -31,12 +31,13 @@ const (
 )
 
 type Service struct {
+	jobs           *jobQueue
 	store          *store.Store
 	longRangeReads chan struct{}
 }
 
 func New(store *store.Store) *Service {
-	return &Service{store: store, longRangeReads: make(chan struct{}, 1)}
+	return &Service{jobs: newJobQueue(), store: store, longRangeReads: make(chan struct{}, 1)}
 }
 
 // 本期双片占用两个读连接。长窗口的上期统计与筛选项共享第三个，
@@ -651,6 +652,9 @@ type EventRow struct {
 }
 
 func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) {
+	return s.analytics(ctx, req, nil, nil)
+}
+func (s *Service) analytics(ctx context.Context, req Request, progress func(int, int, int64, int64), prices map[string]store.ModelPrice) (Response, error) {
 	if req.FromMS <= 0 || req.ToMS <= 0 || req.FromMS >= req.ToMS {
 		return Response{}, errors.New("from_ms and to_ms are required and from_ms must be less than to_ms")
 	}
@@ -664,11 +668,12 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 		return Response{}, err
 	}
 	filter := buildFilter(req)
-	prices, err := s.store.LoadModelPrices(ctx)
-	if err != nil {
-		return Response{}, err
+	if prices == nil {
+		prices, err = s.store.LoadModelPrices(ctx)
+		if err != nil {
+			return Response{}, err
+		}
 	}
-
 	response := Response{
 		GeneratedAtMS: time.Now().UnixMilli(),
 		Granularity:   granularity,
@@ -776,7 +781,7 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 				bucket = granularity
 			}
 			series, err := s.store.UsageSeriesWithFilter(groupCtx, filter, store.SeriesOptions{
-				Granularity: bucket, Location: location, Summary: req.Include.Summary, Parallel: parallelDays,
+				Granularity: bucket, Location: location, Summary: req.Include.Summary, Parallel: parallelDays, History: true, Progress: progress,
 				TaskCounts:   req.Include.Summary && !req.Include.TaskBuckets,
 				ChannelShare: req.Include.Summary && req.Include.ChannelShare,
 				APIKeyStats:  req.Include.Summary && req.Include.APIKeyStats,
@@ -830,20 +835,9 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 				}
 				defer func() { <-s.longRangeReads }()
 			}
-			stats, err := s.store.ModelStatsWithFilter(groupCtx, prevFilter, 0)
-			if err != nil {
-				return err
-			}
-			prev := &SummaryComparison{FromMS: prevFrom, ToMS: req.FromMS, TotalCost: sumCost(stats, prices)}
-			for _, stat := range stats {
-				prev.TotalCalls += stat.Calls
-				prev.SuccessCalls += stat.SuccessCalls
-				prev.TotalTokens += stat.TotalTokens
-			}
-			prev.FailureCalls = prev.TotalCalls - prev.SuccessCalls
-			prev.SuccessRate = ratio(prev.SuccessCalls, prev.TotalCalls)
-			summaryComparison = prev
-			return nil
+			var err error
+			summaryComparison, err = s.comparison(groupCtx, prevFilter, prices)
+			return err
 		})
 	}
 	if req.Include.HourlyDistribution {
@@ -2987,4 +2981,20 @@ func timelineLabel(bucketMS int64, granularity string, location *time.Location) 
 		return tm.Format("01/02")
 	}
 	return tm.Format("15:04")
+}
+
+func (s *Service) comparison(ctx context.Context, prevFilter store.AnalyticsFilter, prices map[string]store.ModelPrice) (*SummaryComparison, error) {
+	stats, err := s.store.ModelStatsWithFilter(ctx, prevFilter, 0)
+	if err != nil {
+		return nil, err
+	}
+	prev := &SummaryComparison{FromMS: prevFilter.FromMS, ToMS: prevFilter.ToMS, TotalCost: sumCost(stats, prices)}
+	for _, stat := range stats {
+		prev.TotalCalls += stat.Calls
+		prev.SuccessCalls += stat.SuccessCalls
+		prev.TotalTokens += stat.TotalTokens
+	}
+	prev.FailureCalls = prev.TotalCalls - prev.SuccessCalls
+	prev.SuccessRate = ratio(prev.SuccessCalls, prev.TotalCalls)
+	return prev, nil
 }

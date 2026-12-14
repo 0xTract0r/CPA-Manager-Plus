@@ -33,6 +33,11 @@ func seriesSplit(filter AnalyticsFilter, opts SeriesOptions) int64 {
 }
 
 func (r *repository) UsageSeriesWithFilter(ctx context.Context, filter AnalyticsFilter, opts SeriesOptions) (UsageSeries, error) {
+	if opts.History && opts.Summary && opts.TaskCounts && filter.FromMS > 0 && filter.ToMS-filter.FromMS >= 2*historyDay && filter.ToMS-filter.FromMS <= 3660*historyDay {
+		if days := localDays(filter, opts.Location); len(days) > 0 {
+			return r.seriesByDay(ctx, filter, opts, days)
+		}
+	}
 	var part seriesPart
 	split := seriesSplit(filter, opts)
 	if split != 0 && r.db.Stats().MaxOpenConnections >= 4 && r.seriesWorker.TryLock() {
@@ -101,33 +106,36 @@ func (d *seriesDimensions) merge(other *seriesDimensions) {
 
 func mergeSeriesStats[K comparable](dst, src map[K]*APIKeyModelStat) {
 	for key, b := range src {
-		a := dst[key]
-		if a == nil {
-			dst[key] = b
-			continue
-		}
-		a.Source = max(a.Source, b.Source)
-		a.AccountSnapshot = max(a.AccountSnapshot, b.AccountSnapshot)
-		a.AuthLabelSnapshot = max(a.AuthLabelSnapshot, b.AuthLabelSnapshot)
-		a.AuthProviderSnapshot = max(a.AuthProviderSnapshot, b.AuthProviderSnapshot)
-		a.LastSeenMS = max(a.LastSeenMS, b.LastSeenMS)
-		a.Calls += b.Calls
-		a.SuccessCalls += b.SuccessCalls
-		a.FailureCalls += b.FailureCalls
-		a.InputTokens += b.InputTokens
-		a.OutputTokens += b.OutputTokens
-		a.CachedTokens += b.CachedTokens
-		a.CacheReadTokens += b.CacheReadTokens
-		a.CacheCreationTokens += b.CacheCreationTokens
-		a.TotalTokens += b.TotalTokens
-		a.LongInputTokens += b.LongInputTokens
-		a.LongOutputTokens += b.LongOutputTokens
-		a.LongCachedTokens += b.LongCachedTokens
-		a.LongCacheReadTokens += b.LongCacheReadTokens
-		a.LongCacheCreationTokens += b.LongCacheCreationTokens
-		a.LatencySamples += b.LatencySamples
-		a.AvgLatencyMS.Float64 += b.AvgLatencyMS.Float64
+		mergeSeriesStat(dst, key, b)
 	}
+}
+func mergeSeriesStat[K comparable](dst map[K]*APIKeyModelStat, key K, b *APIKeyModelStat) {
+	a := dst[key]
+	if a == nil {
+		dst[key] = b
+		return
+	}
+	a.Source = max(a.Source, b.Source)
+	a.AccountSnapshot = max(a.AccountSnapshot, b.AccountSnapshot)
+	a.AuthLabelSnapshot = max(a.AuthLabelSnapshot, b.AuthLabelSnapshot)
+	a.AuthProviderSnapshot = max(a.AuthProviderSnapshot, b.AuthProviderSnapshot)
+	a.LastSeenMS = max(a.LastSeenMS, b.LastSeenMS)
+	a.Calls += b.Calls
+	a.SuccessCalls += b.SuccessCalls
+	a.FailureCalls += b.FailureCalls
+	a.InputTokens += b.InputTokens
+	a.OutputTokens += b.OutputTokens
+	a.CachedTokens += b.CachedTokens
+	a.CacheReadTokens += b.CacheReadTokens
+	a.CacheCreationTokens += b.CacheCreationTokens
+	a.TotalTokens += b.TotalTokens
+	a.LongInputTokens += b.LongInputTokens
+	a.LongOutputTokens += b.LongOutputTokens
+	a.LongCachedTokens += b.LongCachedTokens
+	a.LongCacheReadTokens += b.LongCacheReadTokens
+	a.LongCacheCreationTokens += b.LongCacheCreationTokens
+	a.LatencySamples += b.LatencySamples
+	a.AvgLatencyMS.Float64 += b.AvgLatencyMS.Float64
 }
 
 // 分片已压缩过尾部时，样本总数仍按原始数量累加。每片前 K 名的并集必含全局前 K。

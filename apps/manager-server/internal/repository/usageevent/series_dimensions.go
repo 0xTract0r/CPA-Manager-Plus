@@ -8,6 +8,8 @@ import (
 
 // 空粒度跳过趋势，汇总请求按需读取任务、渠道与 API Key 维度。
 type SeriesOptions struct {
+	Progress                                       func(completed, total int, calls, tokens int64)
+	History                                        bool
 	Parallel                                       bool
 	Granularity                                    string
 	Location                                       *time.Location
@@ -32,6 +34,9 @@ type apiKeyGroup struct {
 }
 
 type seriesDimensions struct {
+	taskOverflow bool
+	recordTasks  bool
+	taskLog      []dayTask
 	taskKey
 	apiKeyHash, account, label sql.NullString
 	source, snapshot, provider string
@@ -85,6 +90,17 @@ func (d *seriesDimensions) columns(opts SeriesOptions, dest *[]any) string {
 // 倒序扫描时最先出现的 500 个不同任务即最近的 500 个。后续仍计入它们的失败重试。
 // 截止毫秒有其他任务并列时回退到共享 SQL 分组，保持与任务明细选择一致。
 func (d *seriesDimensions) addTask(ms int64, failed int) {
+	if d.recordTasks && (len(d.tasks) < taskBucketLimit || ms == d.cutoff || failed == 1) {
+		if _, seen := d.tasks[d.taskKey]; !seen || failed == 1 {
+			if len(d.taskLog) >= 16384 {
+				d.taskOverflow = true
+				d.recordTasks = false
+				d.taskLog = nil
+			} else {
+				d.taskLog = append(d.taskLog, dayTask{ms, d.timestamp, d.sourceHash, d.authIndex, failed})
+			}
+		}
+	}
 	if len(d.tasks) < taskBucketLimit {
 		if _, seen := d.tasks[d.taskKey]; !seen {
 			d.tasks[d.taskKey] = false

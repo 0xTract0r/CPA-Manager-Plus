@@ -460,7 +460,7 @@ from usage_events `+where, args...)
 	return agg, nil
 }
 
-func (r *repository) ModelStatsWithFilter(ctx context.Context, filter AnalyticsFilter, limit int) ([]ModelStat, error) {
+func (r *repository) queryModelStats(ctx context.Context, filter AnalyticsFilter, limit int) ([]ModelStat, error) {
 	where, args := analyticsWhere(filter)
 	query := `select
 	model,
@@ -826,8 +826,12 @@ func (series *UsageSeries) collectPoints(grouped map[seriesPointKey]*TimelinePoi
 		series.Totals.TotalTokens += stat.TotalTokens
 	}
 	// 维持原 SQL 按调用量倒序、同量按分组键排列的顺序。
-	sort.Slice(series.Models, func(i, j int) bool {
-		a, b := series.Models[i], series.Models[j]
+	sortSeriesModels(series.Models)
+}
+
+func sortSeriesModels(models []ModelStat) {
+	sort.Slice(models, func(i, j int) bool {
+		a, b := models[i], models[j]
 		if a.Calls != b.Calls {
 			return a.Calls > b.Calls
 		}
@@ -1119,7 +1123,7 @@ func (r *repository) FilterOptionValuesWithFilter(ctx context.Context, filter An
 	}, nil
 }
 
-func (r *repository) FilterSelectorValuesWithFilter(ctx context.Context, filter AnalyticsFilter) (FilterSelectorValues, error) {
+func (r *repository) querySelectors(ctx context.Context, filter AnalyticsFilter) (FilterSelectorValues, error) {
 	// 共用过滤扫描，各列独立去重，临时集合的大小只取决于各选项数而非组合数。
 	where, args := analyticsWhere(filter)
 	row := r.db.QueryRowContext(ctx, `select

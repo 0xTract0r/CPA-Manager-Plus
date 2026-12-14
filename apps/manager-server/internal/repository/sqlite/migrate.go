@@ -296,6 +296,9 @@ func Migrate(db *sql.DB) error {
 	if err := ensureUsageRollupLongContextColumns(db); err != nil {
 		return err
 	}
+	if err := ensureAnalyticsBlocks(db); err != nil {
+		return err
+	}
 	return ensureModelPriceColumns(db)
 }
 

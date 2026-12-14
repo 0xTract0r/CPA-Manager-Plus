@@ -1,3 +1,4 @@
+import type { AnalyticsObserver, AnalyticsProgress } from '@/services/api/analyticsJob';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   useRequestMonitoringAvailability,
@@ -16,6 +17,7 @@ import { useAuthStore } from '@/stores';
 const DEFAULT_REFRESH_THROTTLE_MS = 5_000;
 
 export interface UseMonitoringAnalyticsParams {
+  jobs?: boolean;
   fastImpactOptions?: MonitoringAnalyticsRequest['fast_impact_options'];
   fromMs?: number | null;
   toMs?: number | null;
@@ -33,9 +35,17 @@ export interface UseMonitoringAnalyticsParams {
 
 export interface MonitoringAnalyticsRefreshOptions {
   force?: boolean;
+  retry?: boolean;
 }
 
 export interface UseMonitoringAnalyticsReturn {
+  progress?: AnalyticsProgress;
+  session?: object;
+  background?: boolean;
+  cancelled?: boolean;
+  cancel?: () => void;
+  keepRunning?: () => void;
+  dataBounds?: { fromMs: number; toMs: number };
   enabled: boolean;
   loading: boolean;
   error: string;
@@ -82,6 +92,7 @@ const buildInFlightRequestIdentityKey = (
 };
 
 export function useMonitoringAnalytics({
+  jobs = false,
   fastImpactOptions,
   fromMs,
   toMs,
@@ -103,6 +114,32 @@ export function useMonitoringAnalytics({
   const [error, setError] = useState('');
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
   const requestIdRef = useRef(0);
+  const [progress, setProgress] = useState<AnalyticsProgress>();
+  const [background, setBackground] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const [dataBounds, setDataBounds] = useState<{ fromMs: number; toMs: number }>();
+  const observerRef = useRef<AnalyticsObserver | null>(null);
+  const latestProgress = useRef<AnalyticsProgress | undefined>(undefined);
+  const cancel = useCallback(() => {
+    if (!abortControllerRef.current) return;
+    if (observerRef.current) observerRef.current.background = false;
+    requestIdRef.current++;
+    abortControllerRef.current.abort();
+    abortControllerRef.current = null;
+    inFlightRequestIdentityKeyRef.current = '';
+    inFlightRequestIdRef.current = 0;
+    latestProgress.current = undefined;
+    setProgress(undefined);
+    setLoading(false);
+    setBackground(false);
+    setCancelled(true);
+  }, []);
+  const keepRunning = useCallback(() => {
+    if (observerRef.current) {
+      observerRef.current.background = true;
+      setBackground(true);
+    }
+  }, []);
   const lastStartedAtRef = useRef(0);
   const lastRequestKeyRef = useRef('');
   const inFlightRequestIdentityKeyRef = useRef('');
@@ -176,10 +213,35 @@ export function useMonitoringAnalytics({
   const activeDataScopeKey = dataScopeKey || requestKey;
   const serviceBase = availability.serviceBase;
   const enabled = availability.available && Boolean(serviceBase) && Boolean(request);
+  // 用对象标识认证会话，避免在范围键或日志中拼接凭据。
+  const session = useMemo(
+    () => ({ base: serviceBase, key: managementKey, identity: {} }),
+    [serviceBase, managementKey]
+  );
+  const lastSession = useRef(session);
+  const [owner, setOwner] = useState(session);
+  if (owner !== session) {
+    setOwner(session);
+    setData(null);
+    setProgress(undefined);
+    setDataBounds(undefined);
+    setLastRefreshedAt(null);
+    setError('');
+  }
 
   const refresh = useCallback(
     async (options: MonitoringAnalyticsRefreshOptions = {}) => {
+      if (lastSession.current !== session) {
+        lastSession.current = session;
+        inFlightRequestIdentityKeyRef.current = '';
+        latestProgress.current = undefined;
+      }
       if (!enabled || !request || !serviceBase) {
+        if (observerRef.current) observerRef.current.background = false;
+        setProgress(undefined);
+        setCancelled(false);
+        setBackground(false);
+        setError('');
         abortControllerRef.current?.abort();
         abortControllerRef.current = null;
         requestIdRef.current += 1;
@@ -207,6 +269,7 @@ export function useMonitoringAnalytics({
       }
 
       const requestId = requestIdRef.current + 1;
+      if (observerRef.current) observerRef.current.background = false;
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -215,6 +278,25 @@ export function useMonitoringAnalytics({
       lastRequestKeyRef.current = requestKey;
       inFlightRequestIdentityKeyRef.current = inFlightRequestIdentityKey;
       inFlightRequestIdRef.current = requestId;
+      const retry = options.retry ? latestProgress.current : undefined;
+      latestProgress.current = retry;
+      setProgress(retry?.partial ? retry : undefined);
+      setBackground(false);
+      setCancelled(false);
+      const observer: AnalyticsObserver | undefined =
+        jobs && request.to_ms - request.from_ms > 86400000
+          ? {
+              background: false,
+              retry,
+              onProgress: (view) => {
+                if (requestIdRef.current !== requestId || controller.signal.aborted) return;
+                setBackground(Boolean(observerRef.current?.background));
+                latestProgress.current = view;
+                setProgress(view);
+              },
+            }
+          : undefined;
+      observerRef.current = observer ?? null;
       setLoading(true);
       setError('');
 
@@ -224,9 +306,14 @@ export function useMonitoringAnalytics({
           managementKey,
           request,
           controller.signal,
-          timeoutMs
+          timeoutMs,
+          observer
         );
         if (requestIdRef.current !== requestId) return;
+        setProgress(undefined);
+        latestProgress.current = undefined;
+        setBackground(false);
+        setDataBounds({ fromMs: request.from_ms, toMs: request.to_ms });
         setData(response);
         setDataScopeStateKey(activeDataScopeKey);
         setLastRefreshedAt(new Date());
@@ -249,6 +336,8 @@ export function useMonitoringAnalytics({
     },
     [
       activeDataScopeKey,
+      jobs,
+      session,
       enabled,
       inFlightRequestIdentityKey,
       managementKey,
@@ -285,6 +374,13 @@ export function useMonitoringAnalytics({
   return useMemo(
     () => ({
       enabled,
+      session: session.identity,
+      progress,
+      background,
+      cancelled,
+      cancel,
+      keepRunning,
+      dataBounds,
       loading: availability.checking || loading,
       error,
       data: scopedData,
@@ -295,6 +391,13 @@ export function useMonitoringAnalytics({
       refresh,
     }),
     [
+      session,
+      progress,
+      background,
+      cancelled,
+      cancel,
+      keepRunning,
+      dataBounds,
       availability.checking,
       availability.reason,
       enabled,
