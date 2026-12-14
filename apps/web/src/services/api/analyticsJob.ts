@@ -2,6 +2,8 @@ import axios from 'axios';
 import type { MonitoringAnalyticsRequest, MonitoringAnalyticsResponse } from './usageService';
 
 export interface AnalyticsProgress {
+  /** 本地生成的提交标识，仅用于同一任务后续的查询、取消和局部重试。 */
+  client?: string;
   id: string;
   status: 'queued' | 'running' | 'failed' | 'cancelled' | 'done';
   stage: 'queued' | 'current' | 'selectors' | 'comparison' | 'done';
@@ -21,9 +23,9 @@ export interface AnalyticsObserver {
   retry?: AnalyticsProgress;
 }
 
-const client = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+const newClient = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
 // 只在本标签页内恢复明确交给后台的任务。结果和凭据均不写入浏览器存储。
-const saved = new Map<string, { id: string; expires: number }>();
+const saved = new Map<string, { id: string; client: string; expires: number }>();
 const pause = (signal: AbortSignal, ms: number) =>
   new Promise<void>((resolve, reject) => {
     const stop = () => {
@@ -48,17 +50,21 @@ export async function runAnalyticsJob(
 ): Promise<MonitoringAnalyticsResponse | null> {
   const scope = JSON.stringify([url, { ...request, now_ms: undefined }]);
   for (const [key, item] of saved) if (item.expires < Date.now()) saved.delete(key);
-  const resume = saved.get(scope);
+  // 每次全新分析有自己的服务端去重范围。即使旧 DELETE 尚未送达，
+  // 新 POST 也不能领到正在取消的任务；只有恢复和局部重试沿用旧标识。
+  const prior = observer.retry?.status === 'cancelled' ? undefined : observer.retry;
+  const resume = observer.retry ? undefined : saved.get(scope);
   if (resume) observer.background = true;
+  const client = prior?.client ?? resume?.client ?? newClient();
   const config = { headers, timeout, params: { client } };
-  let id = observer.retry?.id || resume?.id;
-  let partial = observer.retry?.partial;
-  let retry = observer.retry?.status === 'failed';
+  let id = prior?.id ?? resume?.id;
+  let partial = prior?.partial;
+  let retry = prior?.status === 'failed';
   let canResume = Boolean(id);
   let polls = 0;
   const path = () => url + '/' + encodeURIComponent(id || '');
   const remember = () => {
-    if (id) saved.set(scope, { id, expires: Date.now() + 15 * 60_000 });
+    if (id) saved.set(scope, { id, client, expires: Date.now() + 15 * 60_000 });
   };
   // POST 未收到 ID 时也必须在响应到达后清理任务。不能只中断本地轮询。
   try {
@@ -111,7 +117,11 @@ export async function runAnalyticsJob(
       if (view.status === 'done' && view.result) return view.result;
       if (view.status === 'done') throw new Error('Missing analytics result');
       partial = view.partial ?? partial;
-      observer.onProgress({ ...view, partial });
+      observer.onProgress({
+        ...view,
+        client,
+        partial: view.status === 'cancelled' ? undefined : partial,
+      });
       if (view.status === 'failed' || view.status === 'cancelled')
         throw new Error(view.error || view.status);
       await pause(signal, polls++ < 4 ? 300 : 1000);
