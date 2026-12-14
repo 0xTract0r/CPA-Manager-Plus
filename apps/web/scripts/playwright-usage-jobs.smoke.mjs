@@ -40,6 +40,17 @@ const result = {
   summary: {
     total_calls: 4321,
     success_calls: 4321,
+    failure_calls: 0,
+    rpm_30m: 0,
+    tpm_30m: 0,
+    avg_daily_requests: 144,
+    input_tokens: 10000,
+    output_tokens: 7000,
+    cached_tokens: 0,
+    cache_read_tokens: 0,
+    cache_creation_tokens: 0,
+    reasoning_tokens: 0,
+    zero_token_calls: 0,
     success_rate: 1,
     total_tokens: 17000,
     total_cost: 9.5,
@@ -89,6 +100,8 @@ await context.route('**/*', async (route) => {
       top_models_today: [],
       recent_failures: [],
     });
+  if (p.endsWith('/monitoring/analytics') && req.postDataJSON().include?.events_page)
+    return send({ events: { total_count: 4321, items: [], has_more: false } });
   if (p.endsWith('/monitoring/analytics'))
     return send(req.postDataJSON().include?.filter_selectors ? selectors : result);
   if (p.endsWith('/analytics/jobs')) {
@@ -106,6 +119,18 @@ await context.route('**/*', async (route) => {
     }
     if (jobs.get(id)?.include?.filter_selectors)
       return send({ id, status: 'done', result: selectors });
+    if (jobs.get(id)?.include?.monitoring_filters) {
+      if (stage === 'failed') return send({ id, status: 'failed', error: 'analytics_failed' });
+      if (stage === 'done') return send({ id, status: 'done', result });
+      return send({
+        id,
+        status: 'running',
+        stage,
+        completed: stage === 'finishing' ? 30 : 12,
+        total: 30,
+        elapsed_ms: 4200,
+      });
+    }
     if (stage === 'failed')
       return send({
         id,
@@ -140,6 +165,78 @@ try {
   await page.locator('input[type=password]').first().fill('fixture');
   await page.locator('input[type=password]').first().press('Enter');
   await page.getByTestId('timezone-menu-toggle').first().waitFor();
+  if (process.argv.includes('--monitoring')) {
+    await checkMonitoring();
+  } else {
+    await checkUsage();
+  }
+  assert.deepEqual(report.network, []);
+  assert.deepEqual(report.console, []);
+  report.passed = true;
+} finally {
+  await shot('last');
+  await context.tracing.stop({ path: path.join(out, 'trace.zip') });
+  await writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+  await browser.close();
+}
+
+async function checkMonitoring() {
+  // 请求监控复现路径：已有一份成功快照，切到长窗口，失败后必须退出更新态。
+  await page.goto(url + '/monitoring');
+  const range = current.getByRole('group', { name: '时间范围' });
+  const panel = current.getByTestId('monitoring-overview-status');
+  const old = current.getByText(/概览暂时显示上次结果/);
+  await current
+    .locator('[class*="summaryGrid"]')
+    .first()
+    .getByText(/4[.,]3/)
+    .first()
+    .waitFor();
+  stage = 'current';
+  await range.getByRole('button', { name: '最近 30 天' }).click();
+  await panel.getByText(/12 \/ 30 天/).waitFor();
+  await old.waitFor();
+  const request = jobs.get(report.jobs.at(-1));
+  assert.equal(request.to_ms - request.from_ms, 30 * 86400000);
+  assert.deepEqual(Object.keys(request.include).sort(), [
+    'account_stats',
+    'api_key_stats',
+    'filter_options',
+    'granularity',
+    'monitoring_filters',
+    'summary',
+  ]);
+  await shot('monitoring-progress');
+  stage = 'finishing';
+  await panel.getByText(/正在汇总监控数据/).waitFor();
+  assert.equal(await panel.getByRole('progressbar').getAttribute('value'), null);
+  stage = 'failed';
+  await panel.getByRole('button', { name: '重试' }).waitFor();
+  assert.equal(await current.getByText('更新中', { exact: true }).count(), 0);
+  assert.equal(await panel.getByRole('progressbar').count(), 0);
+  await old.waitFor();
+  await shot('monitoring-retry');
+  stage = 'current';
+  await panel.getByRole('button', { name: '重试' }).click();
+  await panel.getByText(/12 \/ 30 天/).waitFor();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await panel.screenshot({ path: path.join(out, 'monitoring-mobile.png') });
+  assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  const cancelled = report.jobs.at(-1);
+  await Promise.all([
+    page.waitForRequest((r) => r.method() === 'DELETE' && r.url().includes('/jobs/' + cancelled)),
+    panel.getByRole('button', { name: '取消分析' }).click(),
+  ]);
+  await panel.getByText('分析已取消').waitFor();
+  assert.equal(await current.getByText('更新中', { exact: true }).count(), 0);
+  stage = 'done';
+  await panel.getByRole('button', { name: '重试' }).click();
+  await panel.waitFor({ state: 'hidden' });
+  await old.waitFor({ state: 'hidden' });
+  assert.notEqual(report.jobs.at(-1), cancelled);
+}
+
+async function checkUsage() {
   await page.goto(
     url + '/usage-analytics?time_range=custom&from_ms=1751328000000&to_ms=1761696000000'
   );
@@ -200,12 +297,4 @@ try {
   assert(report.cancelled.includes(replaced));
   stage = 'done';
   await status.waitFor({ state: 'hidden' });
-  assert.deepEqual(report.network, []);
-  assert.deepEqual(report.console, []);
-  report.passed = true;
-} finally {
-  await shot('last');
-  await context.tracing.stop({ path: path.join(out, 'trace.zip') });
-  await writeFile(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
-  await browser.close();
 }

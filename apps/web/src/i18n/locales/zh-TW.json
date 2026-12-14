@@ -2440,6 +2440,8 @@
     "integrity_index": "運行完整性",
     "top_model": "熱點模型",
     "top_channel": "熱點渠道",
+    "overview_finishing": "正在彙整監控資料",
+    "overview_previous": "概覽暫時顯示上次結果，即時日誌獨立更新。",
     "stale_data_notice": "目前篩選條件刷新失敗，仍顯示上一次成功刷新的資料。",
     "usage_disabled_title": "尚未啟用使用統計",
     "usage_disabled_body": "請求監控需要 Manager Server 提供用量資料。請先開啟「使用統計」，並確認 Manager Server 正在執行。",

@@ -145,6 +145,19 @@ describe('useMonitoringData overview aggregation refresh decoupling', () => {
     });
   };
 
+  it('keeps event polling live while the cancelled overview waits for manual refresh', async () => {
+    await act(async () => {
+      renderer = create(<Harness timeRange="30d" />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => latest!.overview.cancel());
+    await backgroundTick(BASE_MS + 60_000);
+    expect(latestOverviewParams.nowMs).toBe(BASE_MS);
+    expect(latestEventsParams.nowMs).toBe(BASE_MS + 60_000);
+    await act(async () => latest!.refreshMeta(false));
+    expect(latestOverviewParams.nowMs).toBe(BASE_MS + 60_000);
+  });
+
   it('advances the events clock every background tick but throttles the overview clock to the minimum interval', async () => {
     await act(async () => {
       renderer = create(<Harness searchQuery="scope-a" />);

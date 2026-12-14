@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTimezone } from '@/hooks/useTimezone';
 import type { MonitoringAnalyticsEventRow } from '@/services/api/usageService';
 import type { AuthFileItem } from '@/types/authFile';
@@ -366,6 +366,8 @@ export function useMonitoringData({
     };
   }, [overviewClock.nowMs, customTimeRange, timeRange]);
 
+  // 取消只暂停当前概览的定时拉取，实时事件仍按原频率刷新。
+  const overviewPaused = useRef(false);
   const refreshMeta = useCallback(
     async (showLoading: boolean = true, options: { forceOverview?: boolean } = {}) => {
       const { forceOverview = true } = options;
@@ -389,6 +391,8 @@ export function useMonitoringData({
       setAnalyticsNowMs(nextNowMs);
       // 概览聚合走降频门：手动/强制刷新(forceOverview=true)立即前移；同窗后台自动刷新
       // (forceOverview=false)仅在距上次前移达最小间隔时才前移，未达门限时保持原时钟不重拉。
+      if (!forceOverview && overviewPaused.current) return;
+      if (forceOverview) overviewPaused.current = false;
       setOverviewClock((previous) =>
         advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
       );
@@ -522,7 +526,12 @@ export function useMonitoringData({
   // 用降频的 overviewBounds/overviewClock.nowMs 作为请求锚点：同窗后台刷新时这两个值稳定，
   // 概览聚合不会每 5s 重发；切窗(scope 重锚)/手动强制刷新时会前移，立即重拉。dataScopeKey
   // 仍用共享的 eventsScopeKey，保证 dataStale 在切窗时即时翻 true(供 KPI「更新中」判定)。
+  useEffect(() => {
+    overviewPaused.current = false;
+  }, [eventsScopeKey]);
+
   const analytics = useMonitoringAnalytics({
+    jobs: true,
     fromMs: overviewBounds?.startMs,
     toMs: overviewBounds?.endMs,
     nowMs: overviewClock.nowMs,
@@ -532,16 +541,11 @@ export function useMonitoringData({
     filters: analyticsFilters,
     include: {
       summary: true,
-      timeline: true,
-      hourly_distribution: true,
-      model_share: true,
-      channel_share: true,
-      model_stats: true,
-      failure_sources: true,
+      // 只请求页面实际展示的维度。任务明细分组会绕过完整日缓存。
+      monitoring_filters: true,
       account_stats: true,
       api_key_stats: true,
       filter_options: true,
-      task_buckets: true,
       granularity: analyticsGranularity,
     },
     throttleMs: 1_000,
@@ -719,7 +723,12 @@ export function useMonitoringData({
     () => buildScopeFilteredRows(rangeFilteredRows, scopeFilters),
     [rangeFilteredRows, scopeFilters]
   );
-  const statsRows = useMemo(() => filteredRows.filter(shouldIncludeInStats), [filteredRows]);
+  // 独立分页最多只有最近的一页，不能把这一页冒充全时间窗的统计值。
+  const serverOverview = analytics.enabled;
+  const statsRows = useMemo(
+    () => (serverOverview ? [] : filteredRows.filter(shouldIncludeInStats)),
+    [filteredRows, serverOverview]
+  );
 
   const summary = useMemo(
     () =>
@@ -831,8 +840,9 @@ export function useMonitoringData({
             sourceInfoMap,
             channelByAuthIndex
           )
-        : buildAccountRows(filteredRows),
+        : serverOverview ? [] : buildAccountRows(filteredRows),
     [
+      serverOverview,
       currentAnalyticsData,
       authFileMap,
       authMetaMap,
@@ -852,8 +862,9 @@ export function useMonitoringData({
             channelByAuthIndex,
             apiKeyDisplayMap
           )
-        : buildApiKeyRows(filteredRows),
+        : serverOverview ? [] : buildApiKeyRows(filteredRows),
     [
+      serverOverview,
       apiKeyDisplayMap,
       currentAnalyticsData,
       authFileMap,
@@ -963,7 +974,7 @@ export function useMonitoringData({
   const combinedAnalyticsDataStale = overviewDataStale || eventsDataStale;
 
   useEffect(() => {
-    if (combinedAnalyticsDataStale) return;
+    if (combinedAnalyticsDataStale || (analytics.enabled && !analytics.data?.summary)) return;
 
     let cancelled = false;
     queueMicrotask(() => {
@@ -994,7 +1005,7 @@ export function useMonitoringData({
     return () => {
       cancelled = true;
     };
-  }, [combinedAnalyticsDataStale, computedPresentationSnapshot, eventsScopeKey]);
+  }, [analytics.enabled, analytics.data, combinedAnalyticsDataStale, computedPresentationSnapshot, eventsScopeKey]);
 
   // 概览展示门禁：只由 analytics.dataStale 决定。一旦为 false，直接用本次计算结果
   // （不必等缓存快照），概览数据到手即可见；为 true 时才回退缓存/上一次稳定快照。
@@ -1089,6 +1100,21 @@ export function useMonitoringData({
   return {
     // 首屏阻塞态只看概览请求；事件分页请求独立、较慢，不应阻塞 KPI/图表先渲染。
     loading: loading || analytics.loading,
+    overview: {
+      loading: analytics.loading,
+      hasData: Boolean(analytics.data?.summary),
+      error: analytics.error,
+      progress: analytics.progress,
+      cancelled: analytics.cancelled,
+      cancel: () => {
+        overviewPaused.current = true;
+        analytics.cancel?.();
+      },
+      retry: () => {
+        overviewPaused.current = false;
+        void analytics.refresh({ force: true });
+      },
+    },
     // 错误信息合并两路请求：事件分页失败也必须让用户看见（C 项要求的"刷新失败"必须
     // 显式提示，不能静默只保留旧数据)，而不是被首屏请求的成功状态掩盖。
     error: [error, analytics.error, eventsAnalytics.error].filter(Boolean).join('；'),

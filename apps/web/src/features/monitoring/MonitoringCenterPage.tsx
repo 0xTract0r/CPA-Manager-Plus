@@ -62,6 +62,7 @@ import {
   MonitoringStatusHeader,
   MonitoringStatusSummary,
 } from '@/features/monitoring/components/MonitoringStatusHeader';
+import { MonitoringOverviewStatus } from './components/MonitoringOverviewStatus';
 import { MonitoringSummarySection } from '@/features/monitoring/components/MonitoringSummarySection';
 import type { MonitoringTab } from '@/features/monitoring/components/MonitoringTabsBar';
 import {
@@ -436,6 +437,7 @@ export function MonitoringCenterPage() {
 
   const {
     loading: monitoringLoading,
+    overview,
     error: monitoringError,
     authFiles,
     summary: monitoringSummary,
@@ -556,9 +558,9 @@ export function MonitoringCenterPage() {
   // 快照"（骨架占位）。去闪烁关键：kpiUpdating 用 overviewDataStale(切窗才 true、同窗后台
   // 刷新恒 false)而非 monitoringLoading，使同窗每次后台刷新不再变灰转圈，数值静默原地更新。
   const { kpiUpdating, kpiFirstLoad } = deriveMonitoringKpiLoadingState({
-    monitoringLoading,
+    monitoringLoading: overview.loading,
     overviewDataStale: monitoringOverviewDataStale,
-    hasPresentationSnapshot: hasMonitoringPresentationSnapshot,
+    hasPresentationSnapshot: overview.hasData,
   });
   const combinedError = monitoringUnavailable
     ? monitoringError
@@ -1637,6 +1639,7 @@ export function MonitoringCenterPage() {
       <MonitoringStatusHeader
         showLoadingOverlay={
           overallLoading &&
+          !overview.progress &&
           filteredRows.length === 0 &&
           (!monitoringScopeTransitioning || !hasMonitoringPresentationSnapshot)
         }
@@ -1713,13 +1716,16 @@ export function MonitoringCenterPage() {
         onClearFilters={clearFilters}
       />
 
-      <MonitoringSummarySection
-        primaryCards={primarySummaryCards}
-        secondaryCards={secondarySummaryCards}
-        scopeText={monitoringSummaryScopeText}
-        updating={kpiUpdating}
-        firstLoad={kpiFirstLoad}
-      />
+      <MonitoringOverviewStatus overview={overview} stale={monitoringOverviewDataStale} />
+      {(overview.hasData || (!overview.error && !overview.cancelled)) && (
+        <MonitoringSummarySection
+          primaryCards={primarySummaryCards}
+          secondaryCards={secondarySummaryCards}
+          scopeText={monitoringOverviewDataStale ? t('monitoring.overview_previous') : monitoringSummaryScopeText}
+          updating={kpiUpdating && !overview.progress}
+          firstLoad={kpiFirstLoad}
+        />
+      )}
 
       <MonitoringDataPanel
         tabs={dataTabs}

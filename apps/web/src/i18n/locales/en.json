@@ -2440,6 +2440,8 @@
     "integrity_index": "Integrity Index",
     "top_model": "Top Model",
     "top_channel": "Top Channel",
+    "overview_finishing": "Finalizing monitoring data",
+    "overview_previous": "Showing previous overview results. Live logs refresh separately.",
     "stale_data_notice": "Refresh failed for the current filters; still showing data from the last successful refresh.",
     "usage_disabled_title": "Usage statistics are disabled",
     "usage_disabled_body": "Request Monitoring depends on Manager Server or compatible usage data. Enable usage statistics and verify Manager Server is running to populate runtime metrics here.",

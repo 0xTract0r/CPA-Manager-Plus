@@ -1,3 +1,4 @@
+import type { AnalyticsProgress } from '@/services/api/analyticsJob';
 import type { RequestTelemetry } from '@/features/performance/types';
 import type { ApiKeyAlias } from '@/services/api/usageService';
 import type { ResponseHeaderMetadata } from '@/services/api/usageService';
@@ -392,6 +393,15 @@ export interface UseMonitoringDataParams {
 }
 
 export interface UseMonitoringDataReturn {
+  overview: {
+    loading: boolean;
+    hasData: boolean;
+    error: string;
+    progress?: AnalyticsProgress;
+    cancelled?: boolean;
+    cancel: () => void;
+    retry: () => void;
+  };
   loading: boolean;
   error: string;
   authFiles: AuthFileItem[];

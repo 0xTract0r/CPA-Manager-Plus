@@ -68,7 +68,8 @@ func newJobQueue() *jobQueue {
 }
 
 func (s *Service) StartJob(owner [32]byte, req Request) (JobStatus, error) {
-	if req.FromMS <= 0 || req.FromMS >= req.ToMS || req.ToMS-req.FromMS > 3660*24*time.Hour.Milliseconds() ||
+	allEvents := req.FromMS == 1 && req.Include.monitoringOverview() && req.ToMS <= time.Now().Add(24*time.Hour).UnixMilli()
+	if req.FromMS <= 0 || req.FromMS >= req.ToMS || (!allEvents && req.ToMS-req.FromMS > 3660*24*time.Hour.Milliseconds()) ||
 		(!req.Include.Summary && !req.Include.FilterSelectors) || req.Include.EventsPage != nil || req.Include.RecentFailures != 0 {
 		return JobStatus{}, ErrJobRequest
 	}
