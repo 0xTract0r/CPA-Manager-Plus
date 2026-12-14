@@ -35,6 +35,10 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.handleAccountHistory(w, r)
 		return
 	}
+	if path == jobsPath || strings.HasPrefix(path, jobsPath+"/") {
+		h.handleJob(w, r, path)
+		return
+	}
 	if path != "/v0/management/monitoring/analytics" {
 		response.MethodNotAllowed(w)
 		return

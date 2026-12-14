@@ -156,6 +156,7 @@ func runServer() {
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	serverApp.AppContext().MonitoringService.Shutdown(shutdownCtx)
 	collectorWorker.Stop(context.Background())
 	if pprofServer != nil {
 		if err := pprofServer.Shutdown(shutdownCtx); err != nil {

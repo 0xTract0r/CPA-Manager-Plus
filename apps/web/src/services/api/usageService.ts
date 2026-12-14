@@ -1,3 +1,4 @@
+import { runAnalyticsJob, type AnalyticsObserver } from './analyticsJob';
 import type { FastImpact, FastImpactOptions } from '@/features/fast-impact/types';
 import type { PerformanceData, RequestTelemetry } from '@/features/performance/types';
 import axios from 'axios';
@@ -2247,7 +2248,8 @@ export const monitoringAnalyticsApi = {
     managementKey: string | undefined,
     request: MonitoringAnalyticsRequest,
     signal?: AbortSignal,
-    timeoutMs: number = USAGE_SERVICE_TIMEOUT_MS
+    timeoutMs: number = USAGE_SERVICE_TIMEOUT_MS,
+    observer?: AnalyticsObserver
   ): Promise<MonitoringAnalyticsResponse> => {
     if (__DEMO_SITE__ && isDemoMode()) {
       // 仅开发模式的本地脱敏预览调用真实聚合器，正式包没有此入口。
@@ -2273,6 +2275,13 @@ export const monitoringAnalyticsApi = {
     }
 
     return withUsageServiceError(async () => {
+      if (observer && signal) {
+        const result = await runAnalyticsJob(
+          buildUrl(base, '/v0/management/monitoring/analytics/jobs'),
+          authHeaders(managementKey), request, signal, observer, timeoutMs
+        );
+        if (result) return result;
+      }
       const response = await axios.post<MonitoringAnalyticsResponse>(
         buildUrl(base, '/v0/management/monitoring/analytics'),
         request,

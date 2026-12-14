@@ -3,7 +3,9 @@ package usageevent
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +45,7 @@ var (
 )
 
 type AnalyticsFilter struct {
+	maxEventID       int64 // 仅用于分片读取时统一新增事件的截止位置。
 	UnresolvedModels []string
 	ResolvedModels   []string
 	RequestIDs       []string
@@ -457,7 +460,7 @@ from usage_events `+where, args...)
 	return agg, nil
 }
 
-func (r *repository) ModelStatsWithFilter(ctx context.Context, filter AnalyticsFilter, limit int) ([]ModelStat, error) {
+func (r *repository) queryModelStats(ctx context.Context, filter AnalyticsFilter, limit int) ([]ModelStat, error) {
 	where, args := analyticsWhere(filter)
 	query := `select
 	model,
@@ -561,12 +564,55 @@ func resolveBucketMS(timestampMS int64, granularity string, location *time.Locat
 	return time.Date(tm.Year(), tm.Month(), tm.Day(), tm.Hour(), 0, 0, 0, location).UnixMilli()
 }
 
-func (r *repository) TimelineWithFilter(ctx context.Context, filter AnalyticsFilter, granularity string, location *time.Location) ([]TimelinePoint, error) {
+// UsageSeries 把概览和趋势共享的统计放在同一次过滤扫描中。空粒度只算汇总。
+type UsageSeries struct {
+	Channels                []ChannelModelStat
+	APIKeys                 []APIKeyModelStat
+	TaskCount, TaskFailures int64
+	Points                  []TimelinePoint
+	Percentiles             []LatencyPercentiles
+	Latency                 LatencySummary
+	Totals                  Aggregate
+	ActiveDays              int64
+	ZeroTokenModels         []string
+	Models                  []ModelStat
+}
+
+type seriesModelKey struct{ model, billingModel, serviceTier string }
+type seriesPointKey struct {
+	bucketMS int64
+	seriesModelKey
+}
+
+func (r *repository) scanSeries(ctx context.Context, filter AnalyticsFilter, opts SeriesOptions, part *seriesPart, startOlder func()) error {
+	var timestampMS, inputTokens, outputTokens, reasoningTokens, cachedTokens, cacheReadTokens, cacheCreationTokens, totalTokens int64
+	var model, billingModel, serviceTier string
+	var failed int
+	var latency, ttft sql.NullFloat64
+	granularity, location, summary := opts.Granularity, opts.Location, opts.Summary
+	dimensions := &part.dimensions
+	dest := []any{
+		&timestampMS,
+		&model,
+		&billingModel,
+		&serviceTier,
+		&failed,
+		&inputTokens,
+		&outputTokens,
+		&reasoningTokens,
+		&cachedTokens,
+		&cacheReadTokens,
+		&cacheCreationTokens,
+		&totalTokens,
+		&latency,
+		&ttft,
+	}
+	columns := dimensions.columns(opts, &dest)
 	where, args := analyticsWhere(filter)
 	query := fmt.Sprintf(`select
 	timestamp_ms,
 	model,
-	coalesce(nullif(resolved_model, ''), model) as billing_model,
+	coalesce(resolved_model, ''),
 	coalesce(service_tier, '') as service_tier,
 	failed,
 	input_tokens,
@@ -576,61 +622,83 @@ func (r *repository) TimelineWithFilter(ctx context.Context, filter AnalyticsFil
 	cache_read_tokens,
 	cache_creation_tokens,
 	total_tokens,
-	latency_ms
+	cast(latency_ms as real), cast(ttft_ms as real) %s
 from usage_events %s
-order by timestamp_ms, model`, where)
+order by timestamp_ms`, columns, where)
+	if opts.TaskCounts {
+		query += " desc"
+	}
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 
-	type key struct {
-		bucketMS     int64
-		model        string
-		billingModel string
-		serviceTier  string
+	part.grouped = make(map[seriesPointKey]*TimelinePoint)
+	part.zeroModels = make(map[string]bool)
+	part.days = make(map[int64]bool)
+	var latencies, ttfts []float64
+	var bucketMS int64
+	var bucketStarted bool
+
+	flush := func() {
+		if len(latencies) == 0 && len(ttfts) == 0 {
+			return
+		}
+		part.Percentiles = append(part.Percentiles, LatencyPercentiles{
+			BucketMS: bucketMS, P95LatencyMS: nearestP95(latencies), P95TTFTMS: nearestP95(ttfts),
+		})
+		latencies, ttfts = latencies[:0], ttfts[:0]
 	}
-	grouped := map[key]*TimelinePoint{}
-	order := make([]key, 0)
 	for rows.Next() {
-		var timestampMS int64
-		var model string
-		var billingModel string
-		var serviceTier string
-		var failed int
-		var latency sql.NullFloat64
-		var inputTokens int64
-		var outputTokens int64
-		var reasoningTokens int64
-		var cachedTokens int64
-		var cacheReadTokens int64
-		var cacheCreationTokens int64
-		var totalTokens int64
-		if err := rows.Scan(
-			&timestampMS,
-			&model,
-			&billingModel,
-			&serviceTier,
-			&failed,
-			&inputTokens,
-			&outputTokens,
-			&reasoningTokens,
-			&cachedTokens,
-			&cacheReadTokens,
-			&cacheCreationTokens,
-			&totalTokens,
-			&latency,
-		); err != nil {
-			return nil, err
+		if err := rows.Scan(dest...); err != nil {
+			return err
 		}
-		mapKey := key{
-			bucketMS:     resolveBucketMS(timestampMS, granularity, location),
-			model:        model,
-			billingModel: billingModel,
-			serviceTier:  serviceTier,
+		if billingModel == "" {
+			billingModel = model
 		}
-		point := grouped[mapKey]
+		if granularity != "" {
+			// 夏令时可能跳过当地午夜，桶标签不能作为判断同一天的时间下界。
+			next := resolveBucketMS(timestampMS, granularity, location)
+			if !bucketStarted || bucketMS != next {
+				flush()
+				bucketMS = next
+				bucketStarted = true
+			}
+			if latency.Valid && latency.Float64 > 0 {
+				latencies = append(latencies, latency.Float64)
+			}
+			if ttft.Valid && ttft.Float64 > 0 {
+				ttfts = append(ttfts, ttft.Float64)
+			}
+		}
+		if summary {
+			part.latency.add(latency)
+			part.ttft.add(ttft)
+			day := bucketMS
+			if granularity != "day" {
+				day = resolveBucketMS(timestampMS, "day", location)
+			}
+			part.days[day] = true
+			if totalTokens == 0 && failed == 0 {
+				part.Totals.ZeroTokenCalls++
+				if strings.TrimSpace(model) != "" {
+					part.zeroModels[model] = true
+				}
+			}
+			// 与原先 avg(nullif(latency_ms, 0)) 保持一致。
+			if latency.Valid && latency.Float64 != 0 {
+				part.Totals.AvgLatencyMS.Float64 += latency.Float64
+				part.Totals.LatencySamples++
+			}
+		}
+		mapKey := seriesPointKey{bucketMS, seriesModelKey{model, billingModel, serviceTier}}
+		dimensions.add(mapKey.seriesModelKey, timestampMS, failed, inputTokens, outputTokens, cachedTokens, cacheReadTokens, cacheCreationTokens, totalTokens, latency)
+		if startOlder != nil && len(dimensions.tasks) == taskBucketLimit {
+			startOlder()
+			startOlder = nil
+		}
+		point := part.grouped[mapKey]
 		if point == nil {
 			point = &TimelinePoint{
 				BucketMS:     mapKey.bucketMS,
@@ -638,8 +706,8 @@ order by timestamp_ms, model`, where)
 				BillingModel: billingModel,
 				ServiceTier:  serviceTier,
 			}
-			grouped[mapKey] = point
-			order = append(order, mapKey)
+			part.grouped[mapKey] = point
+			part.order = append(part.order, mapKey)
 		}
 		point.Calls += 1
 		point.Tokens += totalTokens
@@ -661,18 +729,161 @@ order by timestamp_ms, model`, where)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return err
 	}
-	points := make([]TimelinePoint, 0, len(order))
-	for _, mapKey := range order {
-		point := grouped[mapKey]
-		if point.LatencySamples > 0 {
-			point.AvgLatencyMS.Float64 = point.AvgLatencyMS.Float64 / float64(point.LatencySamples)
-			point.AvgLatencyMS.Valid = true
+	if granularity != "" {
+		flush()
+	}
+	if startOlder != nil {
+		startOlder()
+	}
+	return nil
+}
+
+func (r *repository) finishSeries(ctx context.Context, filter AnalyticsFilter, opts SeriesOptions, part *seriesPart) (UsageSeries, error) {
+	series := part.UsageSeries
+	var err error
+	if opts.Summary {
+		if part.latency.overflow() || part.ttft.overflow() {
+			series.Latency, err = r.LatencySummaryWithFilter(ctx, filter)
+			if err != nil {
+				return UsageSeries{}, err
+			}
+		} else {
+			series.Latency = LatencySummary{P95LatencyMS: part.latency.p95(), P95TTFTMS: part.ttft.p95()}
 		}
-		points = append(points, *point)
+		if series.Totals.LatencySamples > 0 {
+			series.Totals.AvgLatencyMS.Float64 /= float64(series.Totals.LatencySamples)
+			series.Totals.AvgLatencyMS.Valid = true
+		}
+		series.ActiveDays = int64(len(part.days))
+		series.ZeroTokenModels = make([]string, 0, len(part.zeroModels))
+		for name := range part.zeroModels {
+			series.ZeroTokenModels = append(series.ZeroTokenModels, name)
+		}
+		sort.Strings(series.ZeroTokenModels)
 	}
-	return points, nil
+	if opts.TaskCounts {
+		slices.Reverse(part.order)
+		slices.Reverse(series.Percentiles)
+	}
+	part.dimensions.collect(&series)
+	if part.dimensions.tied {
+		series.TaskCount, series.TaskFailures, err = r.TaskCountsWithFilter(ctx, filter)
+		if err != nil {
+			return UsageSeries{}, err
+		}
+	}
+	series.collectPoints(part.grouped, part.order, opts.Granularity != "", opts.Summary)
+	return series, nil
+}
+
+func (series *UsageSeries) collectPoints(grouped map[seriesPointKey]*TimelinePoint, order []seriesPointKey, timeline, summary bool) {
+	models := make(map[seriesModelKey]*ModelStat)
+	for _, k := range order {
+		point := grouped[k]
+		if timeline {
+			if point.LatencySamples > 0 {
+				point.AvgLatencyMS.Float64 /= float64(point.LatencySamples)
+				point.AvgLatencyMS.Valid = true
+			}
+			series.Points = append(series.Points, *point)
+		}
+		if !summary {
+			continue
+		}
+		stat := models[k.seriesModelKey]
+		if stat == nil {
+			stat = &ModelStat{Model: k.model, BillingModel: k.billingModel, ServiceTier: k.serviceTier}
+			models[k.seriesModelKey] = stat
+		}
+		stat.Calls += point.Calls
+		stat.SuccessCalls += point.Success
+		stat.InputTokens += point.InputTokens
+		stat.OutputTokens += point.OutputTokens
+		stat.ReasoningTokens += point.ReasoningTokens
+		stat.CachedTokens += point.CachedTokens
+		stat.CacheReadTokens += point.CacheReadTokens
+		stat.CacheCreationTokens += point.CacheCreationTokens
+		stat.TotalTokens += point.Tokens
+		stat.LongInputTokens += point.LongInputTokens
+		stat.LongOutputTokens += point.LongOutputTokens
+		stat.LongCachedTokens += point.LongCachedTokens
+		stat.LongCacheReadTokens += point.LongCacheReadTokens
+		stat.LongCacheCreationTokens += point.LongCacheCreationTokens
+	}
+	for _, stat := range models {
+		series.Models = append(series.Models, *stat)
+		series.Totals.TotalCalls += stat.Calls
+		series.Totals.SuccessCalls += stat.SuccessCalls
+		series.Totals.FailureCalls += stat.Calls - stat.SuccessCalls
+		series.Totals.InputTokens += stat.InputTokens
+		series.Totals.OutputTokens += stat.OutputTokens
+		series.Totals.ReasoningTokens += stat.ReasoningTokens
+		series.Totals.CachedTokens += stat.CachedTokens
+		series.Totals.CacheReadTokens += stat.CacheReadTokens
+		series.Totals.CacheCreationTokens += stat.CacheCreationTokens
+		series.Totals.TotalTokens += stat.TotalTokens
+	}
+	// 维持原 SQL 按调用量倒序、同量按分组键排列的顺序。
+	sortSeriesModels(series.Models)
+}
+
+func sortSeriesModels(models []ModelStat) {
+	sort.Slice(models, func(i, j int) bool {
+		a, b := models[i], models[j]
+		if a.Calls != b.Calls {
+			return a.Calls > b.Calls
+		}
+		if a.Model != b.Model {
+			return a.Model < b.Model
+		}
+		if a.BillingModel != b.BillingModel {
+			return a.BillingModel < b.BillingModel
+		}
+		return a.ServiceTier < b.ServiceTier
+	})
+}
+
+// 最近秩 P95 是从大到小第 floor(n/20)+1 个正样本。每批只保留最大的 K 个值，
+// 无论毫秒值的重复率如何都能精确计算。每个指标最多暂存 2K 个 float64（4 MiB）。
+// 如果目标秩超过 K（约 524 万个正样本），交给原有的 SQLite 窗口查询。
+const p95TailSize = 1 << 18
+
+type p95Tail struct {
+	values []float64
+	count  int
+}
+
+func (t *p95Tail) overflow() bool { return t.count/20 >= p95TailSize }
+
+func (t *p95Tail) add(sample sql.NullFloat64) {
+	if !sample.Valid || sample.Float64 <= 0 || t.overflow() {
+		return
+	}
+	t.count++
+	t.keep(sample.Float64)
+}
+
+func (t *p95Tail) keep(value float64) {
+	if len(t.values) == 2*p95TailSize {
+		selectRank(t.values, p95TailSize)
+		copy(t.values, t.values[p95TailSize:])
+		t.values = t.values[:p95TailSize]
+	}
+	t.values = append(t.values, value)
+}
+
+func (t *p95Tail) p95() sql.NullFloat64 {
+	if t.count == 0 {
+		return sql.NullFloat64{}
+	}
+	return sql.NullFloat64{Float64: selectRank(t.values, len(t.values)-1-t.count/20), Valid: true}
+}
+
+func nearestP95(samples []float64) sql.NullFloat64 {
+	value, ok := percentile95(samples)
+	return sql.NullFloat64{Float64: value, Valid: ok}
 }
 
 func (r *repository) LatencyPercentilesWithFilter(ctx context.Context, filter AnalyticsFilter, granularity string, location *time.Location) ([]LatencyPercentiles, error) {
@@ -783,19 +994,42 @@ where sample_number = ((sample_count * 95) + 99) / 100`, where, where)
 	return summary, nil
 }
 
+// 用三向分区查找第 k 个样本。重复延迟可整段跳过，极端分布退回标准排序。
+func selectRank(a []float64, k int) float64 {
+	for depth := 0; len(a) > 32 && depth < 32; depth++ {
+		pivot := a[len(a)/2]
+		lo, hi := 0, len(a)
+		for i := 0; i < hi; {
+			switch {
+			case a[i] < pivot:
+				a[lo], a[i] = a[i], a[lo]
+				lo++
+				i++
+			case a[i] > pivot:
+				hi--
+				a[hi], a[i] = a[i], a[hi]
+			default:
+				i++
+			}
+		}
+		if k < lo {
+			a = a[:lo]
+		} else if k >= hi {
+			a = a[hi:]
+			k -= hi
+		} else {
+			return pivot
+		}
+	}
+	sort.Float64s(a)
+	return a[k]
+}
+
 func percentile95(values []float64) (float64, bool) {
 	if len(values) == 0 {
 		return 0, false
 	}
-	sort.Float64s(values)
-	index := int(float64(len(values))*0.95+0.999999) - 1
-	if index < 0 {
-		index = 0
-	}
-	if index >= len(values) {
-		index = len(values) - 1
-	}
-	return values[index], true
+	return selectRank(values, len(values)-1-len(values)/20), true
 }
 
 func (r *repository) HourlyDistributionWithFilter(ctx context.Context, filter AnalyticsFilter, location *time.Location) ([]HourlyPoint, error) {
@@ -889,29 +1123,38 @@ func (r *repository) FilterOptionValuesWithFilter(ctx context.Context, filter An
 	}, nil
 }
 
-func (r *repository) FilterSelectorValuesWithFilter(ctx context.Context, filter AnalyticsFilter) (FilterSelectorValues, error) {
-	models, err := r.distinctFilterValues(ctx, filter, "coalesce(nullif(model, ''), '')")
-	if err != nil {
+func (r *repository) querySelectors(ctx context.Context, filter AnalyticsFilter) (FilterSelectorValues, error) {
+	// 共用过滤扫描，各列独立去重，临时集合的大小只取决于各选项数而非组合数。
+	where, args := analyticsWhere(filter)
+	row := r.db.QueryRowContext(ctx, `select
+	json_group_array(distinct model) filter (where model <> ''),
+	json_group_array(distinct api_key_hash) filter (where api_key_hash <> ''),
+	json_group_array(distinct provider_name) filter (where provider_name <> ''),
+	json_group_array(distinct auth_file_snapshot) filter (where auth_file_snapshot <> '')
+from (
+	select model, api_key_hash, coalesce(nullif(auth_provider_snapshot, ''), provider) as provider_name, auth_file_snapshot
+	from usage_events `+where+`
+)`, args...)
+	var models, keys, providers, files []byte
+	if err := row.Scan(&models, &keys, &providers, &files); err != nil {
 		return FilterSelectorValues{}, err
 	}
-	apiKeyHashes, err := r.distinctFilterValues(ctx, filter, "coalesce(api_key_hash, '')")
-	if err != nil {
-		return FilterSelectorValues{}, err
+	var options FilterSelectorValues
+	for _, field := range []struct {
+		data   []byte
+		values *[]string
+	}{
+		{models, &options.Models},
+		{keys, &options.APIKeyHashes},
+		{providers, &options.Providers},
+		{files, &options.AuthFiles},
+	} {
+		if err := json.Unmarshal(field.data, field.values); err != nil {
+			return FilterSelectorValues{}, err
+		}
+		sort.Strings(*field.values)
 	}
-	providers, err := r.distinctFilterValues(ctx, filter, "coalesce(nullif(auth_provider_snapshot, ''), nullif(provider, ''), '')")
-	if err != nil {
-		return FilterSelectorValues{}, err
-	}
-	authFiles, err := r.distinctFilterValues(ctx, filter, "coalesce(auth_file_snapshot, '')")
-	if err != nil {
-		return FilterSelectorValues{}, err
-	}
-	return FilterSelectorValues{
-		Models:       models,
-		APIKeyHashes: apiKeyHashes,
-		Providers:    providers,
-		AuthFiles:    authFiles,
-	}, nil
+	return options, nil
 }
 
 func (r *repository) distinctFilterValues(ctx context.Context, filter AnalyticsFilter, expression string) ([]string, error) {
@@ -1542,10 +1785,29 @@ order by max(timestamp_ms) desc, count(*) desc`, args...)
 	return stats, rows.Err()
 }
 
+const taskBucketLimit = 500
+const taskBucketKey = "coalesce(timestamp, '') || '|' || coalesce(source_hash, '') || '|' || coalesce(auth_index, '')"
+
+var taskBucketGrouping = `
+group by bucket_key, source_hash, auth_index
+order by max(timestamp_ms) desc
+limit ` + strconv.Itoa(taskBucketLimit)
+
+// 仅请求汇总时不构造每个任务的模型、端点列表和令牌明细。保留完整分组后再截取，
+// 因为同一任务可能有多条记录，最近 500 条事件并不等于最近 500 个任务。
+func (r *repository) TaskCountsWithFilter(ctx context.Context, filter AnalyticsFilter) (int64, int64, error) {
+	where, args := analyticsWhere(filter)
+	var tasks, failures int64
+	err := r.db.QueryRowContext(ctx, `select count(*), coalesce(sum(has_failure), 0) from (
+	select `+taskBucketKey+` as bucket_key, max(failed = 1) as has_failure
+	from usage_events `+where+taskBucketGrouping+`)`, args...).Scan(&tasks, &failures)
+	return tasks, failures, err
+}
+
 func (r *repository) TaskBucketsWithFilter(ctx context.Context, filter AnalyticsFilter) ([]TaskBucket, error) {
 	where, args := analyticsWhere(filter)
 	rows, err := r.db.QueryContext(ctx, `select
-	coalesce(timestamp, '') || '|' || coalesce(source_hash, '') || '|' || coalesce(auth_index, '') as bucket_key,
+	`+taskBucketKey+` as bucket_key,
 	count(*),
 	sum(case when failed = 0 then 1 else 0 end),
 	sum(case when failed = 1 then 1 else 0 end),
@@ -1564,10 +1826,7 @@ func (r *repository) TaskBucketsWithFilter(ctx context.Context, filter Analytics
 	coalesce(sum(total_tokens), 0),
 	avg(nullif(latency_ms, 0)),
 	max(latency_ms)
-from usage_events `+where+`
-group by bucket_key, source_hash, auth_index
-order by max(timestamp_ms) desc
-limit 500`, args...)
+from usage_events `+where+taskBucketGrouping, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -2000,6 +2259,10 @@ order by model`, args...)
 func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 	conditions := []string{"timestamp_ms >= ?", "timestamp_ms < ?"}
 	args := []any{filter.FromMS, filter.ToMS}
+	if filter.maxEventID > 0 {
+		conditions = append(conditions, "id <= ?")
+		args = append(args, filter.maxEventID)
+	}
 
 	query := strings.TrimSpace(strings.ToLower(filter.SearchQuery))
 	hash := strings.TrimSpace(strings.ToLower(filter.SearchAPIKeyHash))

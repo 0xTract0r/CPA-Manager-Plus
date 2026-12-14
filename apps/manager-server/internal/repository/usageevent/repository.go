@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/model"
@@ -29,7 +30,8 @@ type Repository interface {
 	BucketTimelineBetween(ctx context.Context, fromMs, toMs int64, bucketMs int64) ([]TimelinePoint, error)
 	AggregateWithFilter(ctx context.Context, filter AnalyticsFilter) (Aggregate, error)
 	ModelStatsWithFilter(ctx context.Context, filter AnalyticsFilter, limit int) ([]ModelStat, error)
-	TimelineWithFilter(ctx context.Context, filter AnalyticsFilter, granularity string, location *time.Location) ([]TimelinePoint, error)
+	UsageSeriesWithFilter(ctx context.Context, filter AnalyticsFilter, opts SeriesOptions) (UsageSeries, error)
+	TaskCountsWithFilter(ctx context.Context, filter AnalyticsFilter) (int64, int64, error)
 	LatencyPercentilesWithFilter(ctx context.Context, filter AnalyticsFilter, granularity string, location *time.Location) ([]LatencyPercentiles, error)
 	LatencySummaryWithFilter(ctx context.Context, filter AnalyticsFilter) (LatencySummary, error)
 	HourlyDistributionWithFilter(ctx context.Context, filter AnalyticsFilter, location *time.Location) ([]HourlyPoint, error)
@@ -53,7 +55,8 @@ type Repository interface {
 }
 
 type repository struct {
-	db *sql.DB
+	seriesWorker sync.Mutex // 同一实例的所有请求最多共享一个额外读槽。
+	db           *sql.DB
 }
 
 func New(db *sql.DB) Repository {

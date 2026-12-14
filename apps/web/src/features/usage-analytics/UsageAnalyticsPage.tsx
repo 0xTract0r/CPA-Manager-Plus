@@ -21,7 +21,7 @@ import { AccountIdentity } from '@/components/ui/AccountIdentity';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import { SegmentedTabs, type SegmentedTabItem } from '@/components/ui/SegmentedTabs';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { UpdatingOverlay } from '@/components/ui/UpdatingOverlay';
+import { AnalysisStatus } from './AnalysisStatus';
 import {
   IconBinary,
   IconCopy,
@@ -2571,6 +2571,7 @@ function UsageAnalyticsPageInner() {
     usage.activeTab !== 'codexFast' &&
     !usage.loading &&
     !usage.error &&
+    !usage.cancelled &&
     !hasUsageData(usage.summary, usage.timeline);
   const rankRowLimit = 8;
   const credentialRankRowLimit = 10;
@@ -2940,15 +2941,7 @@ function UsageAnalyticsPageInner() {
         </div>
       </section>
 
-      {usage.error && usage.activeTab !== 'codexFast' ? (
-        <section className={styles.alertPanel}>
-          <IconShield size={22} />
-          <div>
-            <strong>{t('usage_analytics.error_title')}</strong>
-            <span>{usage.error}</span>
-          </div>
-        </section>
-      ) : null}
+      {usage.activeTab !== 'codexFast' && <AnalysisStatus usage={usage} />}
 
       {usage.isFirstLoad && usage.activeTab !== 'codexFast' ? <TabContentSkeleton /> : null}
 
@@ -2959,8 +2952,9 @@ function UsageAnalyticsPageInner() {
         />
       ) : null}
 
-      <UpdatingOverlay active={!usage.isFirstLoad && usage.isUpdating}>
-      {usage.isFirstLoad ? null : usage.activeTab === 'overview' ? (
+      {(usage.activeTab === 'codexFast' || (!usage.isFirstLoad && !usage.noSnapshot)) && (
+      <div className={usage.previousBounds ? styles.previousData : undefined} style={{ display: 'contents' }} inert={Boolean(usage.previousBounds)}>
+      {usage.activeTab === 'overview' ? (
         <>
           <UsageSummarySection cards={overviewSummaryCards} />
 
@@ -3595,7 +3589,8 @@ function UsageAnalyticsPageInner() {
           </section>
         </>
       ) : null}
-      </UpdatingOverlay>
+      </div>
+      )}
     </div>
   );
 }
