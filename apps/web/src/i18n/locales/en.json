@@ -778,6 +778,8 @@
     "health_check_error_provider_missing": "Provider configuration no longer exists"
   },
   "auth_files": {
+    "ultrafast_confirm": "Enable Ultrafast for this account?",
+    "ultrafast_hint": "Always request Ultrafast for supported models, including in existing chats. This uses more quota. Other models follow the Fast setting.",
     "title": "Auth Files Management",
     "title_section": "Auth Files",
     "description": "Manage login files for AI services such as Qwen, Gemini, and Vertex. After upload, the matching service can be used from the panel.",
@@ -2349,6 +2351,8 @@
     "newest": "Latest"
   },
   "monitoring": {
+    "ultrafast_outbound": "Outbound Ultrafast",
+    "ultrafast_outbound_hint": "CPA sent this request upstream with service_tier=ultrafast.",
     "eyebrow": "Runtime Overview",
     "title": "Request Monitoring",
     "subtitle": "Track model requests, accounts, channels, and estimated cost here. Model requests are not the same as business requests; task counts are estimated and for reference only.",
