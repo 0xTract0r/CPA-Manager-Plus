@@ -180,6 +180,13 @@ const buildCodexFastDisplay = (row: MonitoringEventRow, t: TFunction): CodexFast
       blocked: true,
     };
   }
+  if (upstreamTier === 'ultrafast') {
+    return {
+      label: t('monitoring.ultrafast_outbound'),
+      title: t('monitoring.ultrafast_outbound_hint'),
+      blocked: false,
+    };
+  }
   if (upstreamTier !== 'fast' && upstreamTier !== 'priority') return null;
   const source = ['client', 'account', 'both'].includes(context.tier_source)
     ? context.tier_source

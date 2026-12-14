@@ -1791,6 +1791,31 @@ export function AuthFilesAccountSettingsModal(props: AuthFilesAccountSettingsMod
                           })}
                         </div>
                       </div>
+                      {editor.ultrafastEligible && (
+                        <div className={styles.toggleCard} data-testid="account-settings-ultrafast-card">
+                          <div className={styles.toggleCardTop}>
+                            <label>Ultrafast</label>
+                            <ToggleSwitch
+                              checked={editor.ultrafast === true}
+                              disabled={disableControls || editor.saving}
+                              ariaLabel="Ultrafast"
+                              onChange={(enabled) => {
+                                if (!enabled) {
+                                  onChange('ultrafast', false);
+                                  return;
+                                }
+                                showConfirmation({
+                                  title: t('auth_files.ultrafast_confirm'),
+                                  message: t('auth_files.ultrafast_hint'),
+                                  variant: 'primary',
+                                  onConfirm: () => onChange('ultrafast', true),
+                                });
+                              }}
+                            />
+                          </div>
+                          <div className="hint">{t('auth_files.ultrafast_hint')}</div>
+                        </div>
+                      )}
                       <AccountFastImpactPanel
                         accountName={editor.fileName}
                         authIndex={editor.authIndex}
