@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTimezone } from '@/hooks/useTimezone';
 import type { MonitoringAnalyticsEventRow } from '@/services/api/usageService';
 import type { AuthFileItem } from '@/types/authFile';
@@ -333,7 +333,7 @@ export function useMonitoringData({
   const [analyticsNowMs, setAnalyticsNowMs] = useState(() => Date.now());
   // 概览聚合(重的那套 stats)独立的降频时钟：与事件流共用 range/scope，但「当前时刻」锚点
   // 只按降频门/scope 重锚前移，不随事件流每个 tick 前移，避免 7d/30d 全量每 5s 猛拉一遍。
-  const [overviewClock, setOverviewClock] = useState<OverviewClockState>(() =>
+  const [overviewClock, setOverviewClock] = useState<OverviewClockState & { pausedScope?: string }>(() =>
     createOverviewClock(Date.now())
   );
   const [eventsPageState, setEventsPageState] = useState<MonitoringEventsPageState>(() =>
@@ -366,8 +366,6 @@ export function useMonitoringData({
     };
   }, [overviewClock.nowMs, customTimeRange, timeRange]);
 
-  // 取消只暂停当前概览的定时拉取，实时事件仍按原频率刷新。
-  const overviewPaused = useRef(false);
   const refreshMeta = useCallback(
     async (showLoading: boolean = true, options: { forceOverview?: boolean } = {}) => {
       const { forceOverview = true } = options;
@@ -391,10 +389,10 @@ export function useMonitoringData({
       setAnalyticsNowMs(nextNowMs);
       // 概览聚合走降频门：手动/强制刷新(forceOverview=true)立即前移；同窗后台自动刷新
       // (forceOverview=false)仅在距上次前移达最小间隔时才前移，未达门限时保持原时钟不重拉。
-      if (!forceOverview && overviewPaused.current) return;
-      if (forceOverview) overviewPaused.current = false;
       setOverviewClock((previous) =>
-        advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
+        previous.pausedScope && !forceOverview
+          ? previous
+          : advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
       );
     },
     [config]
@@ -499,13 +497,11 @@ export function useMonitoringData({
     ]
   );
 
-  // 切时间窗/筛选(eventsScopeKey 变化)时不需要任何额外的"重锚"动作来触发概览重拉：
-  // 概览 useMonitoringAnalytics 实例的 request 依赖 fromMs/toMs/nowMs/filters/include/
-  // searchQuery/searchApiKeyHash，切窗会让 overviewBounds(fromMs/toMs)与 include.granularity
-  // 随 timeRange 直接变化(即使 overviewClock.nowMs 仍被降频门限住)、切筛选/搜索会让 filters/
-  // searchQuery 直接变化 → request 变 → refresh 变 → 概览请求 effect 立即重拉。降频门只作用于
-  // "同窗后台自动 tick"的 nowMs 前移；scope 变化的重拉走 request 变化这条正交路径，天然不被门挡。
-  // 首拉锚点用被门限的旧 nowMs：对滚动窗口是 ≤30s 的末端偏移(可忽略)，下次门开即刷新到最新。
+  // 取消仅冻结当前概览，事件时钟仍在走。跨范围时在 effect 发请求之前
+  // 对齐最新事件时钟，避免跨日后把昨天的数据展示为「今天」。
+  if (overviewClock.pausedScope && overviewClock.pausedScope !== eventsScopeKey) {
+    setOverviewClock(createOverviewClock(analyticsNowMs));
+  }
 
   const activeEventsPageState = useMemo(
     () =>
@@ -526,10 +522,6 @@ export function useMonitoringData({
   // 用降频的 overviewBounds/overviewClock.nowMs 作为请求锚点：同窗后台刷新时这两个值稳定，
   // 概览聚合不会每 5s 重发；切窗(scope 重锚)/手动强制刷新时会前移，立即重拉。dataScopeKey
   // 仍用共享的 eventsScopeKey，保证 dataStale 在切窗时即时翻 true(供 KPI「更新中」判定)。
-  useEffect(() => {
-    overviewPaused.current = false;
-  }, [eventsScopeKey]);
-
   const analytics = useMonitoringAnalytics({
     jobs: true,
     fromMs: overviewBounds?.startMs,
@@ -1107,12 +1099,14 @@ export function useMonitoringData({
       progress: analytics.progress,
       cancelled: analytics.cancelled,
       cancel: () => {
-        overviewPaused.current = true;
+        setOverviewClock((previous) => ({ ...previous, pausedScope: eventsScopeKey }));
         analytics.cancel?.();
       },
       retry: () => {
-        overviewPaused.current = false;
-        void analytics.refresh({ force: true });
+        const now = Date.now();
+        setOverviewClock(createOverviewClock(now));
+        // 时间变化会由请求 effect 自动发起；同毫秒重试才需要显式刷新。
+        if (now === overviewClock.nowMs) void analytics.refresh({ force: true });
       },
     },
     // 错误信息合并两路请求：事件分页失败也必须让用户看见（C 项要求的"刷新失败"必须
