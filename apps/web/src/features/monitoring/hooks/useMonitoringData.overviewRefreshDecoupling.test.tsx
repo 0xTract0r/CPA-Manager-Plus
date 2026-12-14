@@ -145,6 +145,46 @@ describe('useMonitoringData overview aggregation refresh decoupling', () => {
     });
   };
 
+  it('keeps event polling live while the cancelled overview waits for manual refresh', async () => {
+    await act(async () => {
+      renderer = create(<Harness timeRange="30d" />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => latest!.overview.cancel());
+    await backgroundTick(BASE_MS + 60_000);
+    expect(latestOverviewParams.nowMs).toBe(BASE_MS);
+    expect(latestEventsParams.nowMs).toBe(BASE_MS + 60_000);
+    await act(async () => latest!.refreshMeta(false));
+    expect(latestOverviewParams.nowMs).toBe(BASE_MS + 60_000);
+  });
+
+  it('uses the live event day when switching scope after a cancelled overnight job', async () => {
+    await act(async () => {
+      renderer = create(<Harness timeRange="30d" />);
+    });
+    await act(async () => latest!.overview.cancel());
+    await backgroundTick(BASE_MS + 86400000);
+    expect(latestOverviewParams.nowMs).toBe(BASE_MS);
+    await act(async () => {
+      renderer!.update(<Harness timeRange="today" />);
+    });
+    expect(latestOverviewParams.nowMs).toBe(BASE_MS + 86400000);
+    expect(latestOverviewParams.fromMs).toBe(latestEventsParams.fromMs);
+    expect(latestOverviewParams.toMs).toBe(latestEventsParams.toMs);
+  });
+
+  it('reanchors a cancelled rolling range before retry even without another tick', async () => {
+    await act(async () => {
+      renderer = create(<Harness timeRange="30d" />);
+    });
+    await act(async () => latest!.overview.cancel());
+    nowValue = BASE_MS + 86400000;
+    await act(async () => latest!.overview.retry());
+    expect(latestOverviewParams.nowMs).toBe(nowValue);
+    expect(latestOverviewParams.toMs).toBe(nowValue);
+    expect(latestOverviewParams.fromMs).toBe(nowValue - 30 * 86400000);
+  });
+
   it('advances the events clock every background tick but throttles the overview clock to the minimum interval', async () => {
     await act(async () => {
       renderer = create(<Harness searchQuery="scope-a" />);

@@ -566,6 +566,7 @@ func resolveBucketMS(timestampMS int64, granularity string, location *time.Locat
 
 // UsageSeries 把概览和趋势共享的统计放在同一次过滤扫描中。空粒度只算汇总。
 type UsageSeries struct {
+	Accounts                []AccountModelStat
 	Channels                []ChannelModelStat
 	APIKeys                 []APIKeyModelStat
 	TaskCount, TaskFailures int64
@@ -766,6 +767,9 @@ func (r *repository) finishSeries(ctx context.Context, filter AnalyticsFilter, o
 	if opts.TaskCounts {
 		slices.Reverse(part.order)
 		slices.Reverse(series.Percentiles)
+	}
+	if opts.AccountStats {
+		series.Accounts = part.dimensions.accountStats()
 	}
 	part.dimensions.collect(&series)
 	if part.dimensions.tied {

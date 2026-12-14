@@ -333,7 +333,7 @@ export function useMonitoringData({
   const [analyticsNowMs, setAnalyticsNowMs] = useState(() => Date.now());
   // 概览聚合(重的那套 stats)独立的降频时钟：与事件流共用 range/scope，但「当前时刻」锚点
   // 只按降频门/scope 重锚前移，不随事件流每个 tick 前移，避免 7d/30d 全量每 5s 猛拉一遍。
-  const [overviewClock, setOverviewClock] = useState<OverviewClockState>(() =>
+  const [overviewClock, setOverviewClock] = useState<OverviewClockState & { pausedScope?: string }>(() =>
     createOverviewClock(Date.now())
   );
   const [eventsPageState, setEventsPageState] = useState<MonitoringEventsPageState>(() =>
@@ -390,7 +390,9 @@ export function useMonitoringData({
       // 概览聚合走降频门：手动/强制刷新(forceOverview=true)立即前移；同窗后台自动刷新
       // (forceOverview=false)仅在距上次前移达最小间隔时才前移，未达门限时保持原时钟不重拉。
       setOverviewClock((previous) =>
-        advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
+        previous.pausedScope && !forceOverview
+          ? previous
+          : advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
       );
     },
     [config]
@@ -495,13 +497,11 @@ export function useMonitoringData({
     ]
   );
 
-  // 切时间窗/筛选(eventsScopeKey 变化)时不需要任何额外的"重锚"动作来触发概览重拉：
-  // 概览 useMonitoringAnalytics 实例的 request 依赖 fromMs/toMs/nowMs/filters/include/
-  // searchQuery/searchApiKeyHash，切窗会让 overviewBounds(fromMs/toMs)与 include.granularity
-  // 随 timeRange 直接变化(即使 overviewClock.nowMs 仍被降频门限住)、切筛选/搜索会让 filters/
-  // searchQuery 直接变化 → request 变 → refresh 变 → 概览请求 effect 立即重拉。降频门只作用于
-  // "同窗后台自动 tick"的 nowMs 前移；scope 变化的重拉走 request 变化这条正交路径，天然不被门挡。
-  // 首拉锚点用被门限的旧 nowMs：对滚动窗口是 ≤30s 的末端偏移(可忽略)，下次门开即刷新到最新。
+  // 取消仅冻结当前概览，事件时钟仍在走。跨范围时在 effect 发请求之前
+  // 对齐最新事件时钟，避免跨日后把昨天的数据展示为「今天」。
+  if (overviewClock.pausedScope && overviewClock.pausedScope !== eventsScopeKey) {
+    setOverviewClock(createOverviewClock(analyticsNowMs));
+  }
 
   const activeEventsPageState = useMemo(
     () =>
@@ -523,6 +523,7 @@ export function useMonitoringData({
   // 概览聚合不会每 5s 重发；切窗(scope 重锚)/手动强制刷新时会前移，立即重拉。dataScopeKey
   // 仍用共享的 eventsScopeKey，保证 dataStale 在切窗时即时翻 true(供 KPI「更新中」判定)。
   const analytics = useMonitoringAnalytics({
+    jobs: true,
     fromMs: overviewBounds?.startMs,
     toMs: overviewBounds?.endMs,
     nowMs: overviewClock.nowMs,
@@ -532,16 +533,11 @@ export function useMonitoringData({
     filters: analyticsFilters,
     include: {
       summary: true,
-      timeline: true,
-      hourly_distribution: true,
-      model_share: true,
-      channel_share: true,
-      model_stats: true,
-      failure_sources: true,
+      // 只请求页面实际展示的维度。任务明细分组会绕过完整日缓存。
+      monitoring_filters: true,
       account_stats: true,
       api_key_stats: true,
       filter_options: true,
-      task_buckets: true,
       granularity: analyticsGranularity,
     },
     throttleMs: 1_000,
@@ -719,7 +715,12 @@ export function useMonitoringData({
     () => buildScopeFilteredRows(rangeFilteredRows, scopeFilters),
     [rangeFilteredRows, scopeFilters]
   );
-  const statsRows = useMemo(() => filteredRows.filter(shouldIncludeInStats), [filteredRows]);
+  // 独立分页最多只有最近的一页，不能把这一页冒充全时间窗的统计值。
+  const serverOverview = analytics.enabled;
+  const statsRows = useMemo(
+    () => (serverOverview ? [] : filteredRows.filter(shouldIncludeInStats)),
+    [filteredRows, serverOverview]
+  );
 
   const summary = useMemo(
     () =>
@@ -831,8 +832,9 @@ export function useMonitoringData({
             sourceInfoMap,
             channelByAuthIndex
           )
-        : buildAccountRows(filteredRows),
+        : serverOverview ? [] : buildAccountRows(filteredRows),
     [
+      serverOverview,
       currentAnalyticsData,
       authFileMap,
       authMetaMap,
@@ -852,8 +854,9 @@ export function useMonitoringData({
             channelByAuthIndex,
             apiKeyDisplayMap
           )
-        : buildApiKeyRows(filteredRows),
+        : serverOverview ? [] : buildApiKeyRows(filteredRows),
     [
+      serverOverview,
       apiKeyDisplayMap,
       currentAnalyticsData,
       authFileMap,
@@ -963,7 +966,7 @@ export function useMonitoringData({
   const combinedAnalyticsDataStale = overviewDataStale || eventsDataStale;
 
   useEffect(() => {
-    if (combinedAnalyticsDataStale) return;
+    if (combinedAnalyticsDataStale || (analytics.enabled && !analytics.data?.summary)) return;
 
     let cancelled = false;
     queueMicrotask(() => {
@@ -994,7 +997,7 @@ export function useMonitoringData({
     return () => {
       cancelled = true;
     };
-  }, [combinedAnalyticsDataStale, computedPresentationSnapshot, eventsScopeKey]);
+  }, [analytics.enabled, analytics.data, combinedAnalyticsDataStale, computedPresentationSnapshot, eventsScopeKey]);
 
   // 概览展示门禁：只由 analytics.dataStale 决定。一旦为 false，直接用本次计算结果
   // （不必等缓存快照），概览数据到手即可见；为 true 时才回退缓存/上一次稳定快照。
@@ -1089,6 +1092,23 @@ export function useMonitoringData({
   return {
     // 首屏阻塞态只看概览请求；事件分页请求独立、较慢，不应阻塞 KPI/图表先渲染。
     loading: loading || analytics.loading,
+    overview: {
+      loading: analytics.loading,
+      hasData: Boolean(analytics.data?.summary),
+      error: analytics.error,
+      progress: analytics.progress,
+      cancelled: analytics.cancelled,
+      cancel: () => {
+        setOverviewClock((previous) => ({ ...previous, pausedScope: eventsScopeKey }));
+        analytics.cancel?.();
+      },
+      retry: () => {
+        const now = Date.now();
+        setOverviewClock(createOverviewClock(now));
+        // 时间变化会由请求 effect 自动发起；同毫秒重试才需要显式刷新。
+        if (now === overviewClock.nowMs) void analytics.refresh({ force: true });
+      },
+    },
     // 错误信息合并两路请求：事件分页失败也必须让用户看见（C 项要求的"刷新失败"必须
     // 显式提示，不能静默只保留旧数据)，而不是被首屏请求的成功状态掩盖。
     error: [error, analytics.error, eventsAnalytics.error].filter(Boolean).join('；'),

@@ -1560,6 +1560,6 @@ export const deriveMonitoringKpiLoadingState = ({
   overviewDataStale: boolean;
   hasPresentationSnapshot: boolean;
 }): MonitoringKpiLoadingState => ({
-  kpiUpdating: overviewDataStale && hasPresentationSnapshot,
+  kpiUpdating: monitoringLoading && overviewDataStale && hasPresentationSnapshot,
   kpiFirstLoad: monitoringLoading && !hasPresentationSnapshot,
 });

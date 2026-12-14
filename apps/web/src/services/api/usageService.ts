@@ -695,6 +695,7 @@ export interface MonitoringAnalyticsInclude {
   credential_timeline?: boolean;
   api_key_stats?: boolean;
   filter_options?: boolean;
+  monitoring_filters?: boolean;
   filter_selectors?: boolean;
   heatmap?: boolean;
   anomaly_points?: boolean;

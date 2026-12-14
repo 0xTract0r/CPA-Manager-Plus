@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -112,6 +113,7 @@ type Include struct {
 	CredentialTimeline bool              `json:"credential_timeline"`
 	APIKeyStats        bool              `json:"api_key_stats"`
 	FilterOptions      bool              `json:"filter_options"`
+	MonitoringFilters  bool              `json:"monitoring_filters"`
 	FilterSelectors    bool              `json:"filter_selectors"`
 	Heatmap            bool              `json:"heatmap"`
 	AnomalyPoints      bool              `json:"anomaly_points"`
@@ -120,6 +122,11 @@ type Include struct {
 	EventsPage         *EventsPage       `json:"events_page"`
 	DrilldownPreview   *DrilldownPreview `json:"drilldown_preview"`
 	Granularity        string            `json:"granularity"`
+}
+
+// 仅请求监控显式选择此精简组合。其他客户端的完整 filter_options 契约不变。
+func (i Include) monitoringOverview() bool {
+	return i == (Include{Summary: true, AccountStats: true, APIKeyStats: true, FilterOptions: true, MonitoringFilters: true, Granularity: i.Granularity})
 }
 
 type EventsPage struct {
@@ -723,7 +730,9 @@ func (s *Service) analytics(ctx context.Context, req Request, progress func(int,
 	// other concurrent requests and the background ingestion/rollup workers.
 	const analyticsConcurrency = 3
 	group, groupCtx := errgroup.WithContext(ctx)
-	parallelDays := req.Include.Summary && needsTimeline && !req.Include.TaskBuckets && granularity == "day" && longRange(req.FromMS, req.ToMS)
+	overview := req.Include.monitoringOverview()
+	parallelDays := req.Include.Summary && !req.Include.TaskBuckets && granularity == "day" &&
+		((needsTimeline && longRange(req.FromMS, req.ToMS)) || (overview && req.ToMS-req.FromMS >= 30*24*time.Hour.Milliseconds() && runtime.GOMAXPROCS(0) >= 4))
 	if parallelDays {
 		// 时间切片复用一条原有的并发额度，给采集与其他请求保留连接。
 		group.SetLimit(analyticsConcurrency - 1)
@@ -780,12 +789,14 @@ func (s *Service) analytics(ctx context.Context, req Request, progress func(int,
 			if needsTimeline {
 				bucket = granularity
 			}
-			series, err := s.store.UsageSeriesWithFilter(groupCtx, filter, store.SeriesOptions{
+			opts := store.SeriesOptions{
 				Granularity: bucket, Location: location, Summary: req.Include.Summary, Parallel: parallelDays, History: true, Progress: progress,
 				TaskCounts:   req.Include.Summary && !req.Include.TaskBuckets,
-				ChannelShare: req.Include.Summary && req.Include.ChannelShare,
+				ChannelShare: overview || (req.Include.Summary && req.Include.ChannelShare),
+				AccountStats: overview,
 				APIKeyStats:  req.Include.Summary && req.Include.APIKeyStats,
-			})
+			}
+			series, err := s.store.UsageSeriesWithFilter(groupCtx, filter, opts)
 			if err != nil {
 				return err
 			}
@@ -808,6 +819,25 @@ func (s *Service) analytics(ctx context.Context, req Request, progress func(int,
 				}
 				if req.Include.APIKeyStats {
 					apiKeyStats = buildAPIKeyStats(series.APIKeys, prices)
+				}
+				if overview {
+					accountStats = buildAccountStats(series.Accounts, prices)
+					// 下拉候选保留搜索条件，但不随当前选中的账号、模型等缩窄。
+					// 默认窗口直接复用已算好的四个维度，省去重复分组和无用的逐列 DISTINCT。
+					candidates := series
+					optionFilter := filterOptionsBaseFilter(filter)
+					accounts, keys := accountStats, apiKeyStats
+					if !reflect.DeepEqual(filter, optionFilter) {
+						opts.Progress = nil
+						candidates, err = s.store.UsageSeriesWithFilter(groupCtx, optionFilter, opts)
+						if err != nil {
+							return err
+						}
+						accounts = buildAccountStats(candidates.Accounts, prices)
+						keys = buildAPIKeyStats(candidates.APIKeys, prices)
+					}
+					filterOptionsOut = &FilterOptions{AccountStats: accounts, APIKeyStats: keys,
+						ChannelShare: buildChannelShare(candidates.Channels, prices), ModelStats: buildModelStats(candidates.Models, prices)}
 				}
 				rollingFilter := filter
 				rollingFilter.FromMS = nowMS - recentWindowMS
@@ -880,7 +910,7 @@ func (s *Service) analytics(ctx context.Context, req Request, progress func(int,
 			return nil
 		})
 	}
-	if req.Include.AccountStats {
+	if req.Include.AccountStats && !overview {
 		group.Go(func() error {
 			stats, err := s.store.AccountModelStatsWithFilter(groupCtx, filter)
 			if err != nil {
@@ -935,7 +965,7 @@ func (s *Service) analytics(ctx context.Context, req Request, progress func(int,
 			filterOptionsOut = selectors
 			return nil
 		})
-	} else if req.Include.FilterOptions {
+	} else if req.Include.FilterOptions && !overview {
 		group.Go(func() error {
 			options, err := s.filterOptions(groupCtx, filter, prices)
 			if err != nil {

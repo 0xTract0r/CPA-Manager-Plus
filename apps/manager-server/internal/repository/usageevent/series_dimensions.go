@@ -8,12 +8,12 @@ import (
 
 // 空粒度跳过趋势，汇总请求按需读取任务、渠道与 API Key 维度。
 type SeriesOptions struct {
-	Progress                                       func(completed, total int, calls, tokens int64)
-	History                                        bool
-	Parallel                                       bool
-	Granularity                                    string
-	Location                                       *time.Location
-	Summary, TaskCounts, ChannelShare, APIKeyStats bool
+	Progress                                                     func(completed, total int, calls, tokens int64)
+	History                                                      bool
+	Parallel                                                     bool
+	Granularity                                                  string
+	Location                                                     *time.Location
+	Summary, TaskCounts, ChannelShare, APIKeyStats, AccountStats bool
 }
 
 type taskKey struct {
@@ -177,6 +177,45 @@ func (d *seriesDimensions) add(model seriesModelKey, ms int64, failed int, input
 		}
 		add(s)
 	}
+}
+
+// 账号 SQL 的分组键正好比 Key 统计少 api_key_hash。在除以样本数前合并，
+// 仍按原始 NULL/空串区分来源，并保留按模型、计费模型和服务档位拆分的用量。
+func (d *seriesDimensions) accountStats() []AccountModelStat {
+	groups := make(map[apiKeyGroup]*APIKeyModelStat)
+	for key, stat := range d.keys {
+		key.apiKeyHash = sql.NullString{}
+		copyStat := *stat // 归并时不能覆盖后续还要输出的 Key 统计。
+		mergeSeriesStat(groups, key, &copyStat)
+	}
+	rows := make([]AccountModelStat, 0, len(groups))
+	for _, s := range groups {
+		row := AccountModelStat{
+			AccountSnapshot: s.AccountSnapshot, AuthLabelSnapshot: s.AuthLabelSnapshot, AuthProviderSnapshot: s.AuthProviderSnapshot,
+			AuthIndex: s.AuthIndex, Source: s.Source, SourceHash: s.SourceHash, Model: s.Model, BillingModel: s.BillingModel, ServiceTier: s.ServiceTier,
+			Calls: s.Calls, SuccessCalls: s.SuccessCalls, FailureCalls: s.FailureCalls, InputTokens: s.InputTokens, OutputTokens: s.OutputTokens,
+			CachedTokens: s.CachedTokens, CacheReadTokens: s.CacheReadTokens, CacheCreationTokens: s.CacheCreationTokens,
+			TotalTokens: s.TotalTokens, LongContextTokens: s.LongContextTokens, LastSeenMS: s.LastSeenMS, LatencySamples: s.LatencySamples,
+		}
+		if s.LatencySamples > 0 {
+			row.AvgLatencyMS = sql.NullFloat64{Float64: s.AvgLatencyMS.Float64 / float64(s.LatencySamples), Valid: true}
+		}
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.LastSeenMS != b.LastSeenMS {
+			return a.LastSeenMS > b.LastSeenMS
+		}
+		if a.Calls != b.Calls {
+			return a.Calls > b.Calls
+		}
+		if a.AccountSnapshot != b.AccountSnapshot {
+			return a.AccountSnapshot < b.AccountSnapshot
+		}
+		return a.AuthLabelSnapshot < b.AuthLabelSnapshot
+	})
+	return rows
 }
 
 func (d *seriesDimensions) collect(series *UsageSeries) {

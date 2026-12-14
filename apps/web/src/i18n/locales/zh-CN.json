@@ -2440,6 +2440,8 @@
     "integrity_index": "运行完整性",
     "top_model": "热点模型",
     "top_channel": "热点渠道",
+    "overview_finishing": "正在汇总监控数据",
+    "overview_previous": "概览暂时显示上次结果，实时日志单独刷新。",
     "stale_data_notice": "当前筛选条件刷新失败，仍显示上一次成功刷新的数据。",
     "usage_disabled_title": "使用统计尚未启用",
     "usage_disabled_body": "请求监控需要 Manager Server 提供用量数据。请先开启“使用统计”，并确认 Manager Server 正在运行。",
