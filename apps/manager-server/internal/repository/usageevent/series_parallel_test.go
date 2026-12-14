@@ -132,3 +132,38 @@ func TestSelectRankMatchesSortedSamples(t *testing.T) {
 		}
 	}
 }
+
+// Santiago 在 2026-09-06 从前一天 23:59:59 跳到 01:00:00，
+// time.Date 构造的午夜可能落在前一天，不能用它判断相邻记录是否同日。
+func TestSeriesMidnightDSTKeepsPreviousEvening(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqliterepo.Open(filepath.Join(t.TempDir(), "midnight.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r := New(db)
+	ctx := context.Background()
+	var events []usage.Event
+	for i, ts := range []time.Time{time.Date(2026, 9, 5, 23, 30, 0, 0, loc), time.Date(2026, 9, 6, 1, 30, 0, 0, loc)} {
+		ms := int64(100 + i*200)
+		events = append(events, usage.Event{EventHash: fmt.Sprint(i), TimestampMS: ts.UnixMilli(), Timestamp: ts.Format(time.RFC3339Nano), Model: "test", LatencyMS: &ms})
+	}
+	if _, err = r.InsertBatch(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	filter := AnalyticsFilter{FromMS: time.Date(2026, 8, 1, 0, 0, 0, 0, loc).UnixMilli(), ToMS: time.Date(2026, 10, 1, 0, 0, 0, 0, loc).UnixMilli(), IncludeFailed: true}
+	want, err := r.LatencyPercentilesWithFilter(ctx, filter, "day", loc)
+	if err != nil || len(want) != 2 {
+		t.Fatalf("expected two independent day buckets: %v %v", want, err)
+	}
+	for _, parallel := range []bool{false, true} {
+		got, err := r.UsageSeriesWithFilter(ctx, filter, SeriesOptions{Granularity: "day", Location: loc, Summary: true, TaskCounts: true, Parallel: parallel})
+		if err != nil || got.ActiveDays != 2 || !slices.Equal(got.Percentiles, want) || len(got.Points) != 2 || got.Points[0].Calls != 1 || got.Points[1].Calls != 1 {
+			t.Fatalf("parallel=%v days=%d percentiles=%v want=%v err=%v", parallel, got.ActiveDays, got.Percentiles, want, err)
+		}
+	}
+}

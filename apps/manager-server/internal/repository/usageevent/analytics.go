@@ -658,14 +658,12 @@ order by timestamp_ms`, columns, where)
 			billingModel = model
 		}
 		if granularity != "" {
-			// 日粒度倒序扫描时，跨过当前自然日的下界才需要重新计算时区。
-			if !bucketStarted || !opts.TaskCounts || granularity != "day" || timestampMS < bucketMS {
-				next := resolveBucketMS(timestampMS, granularity, location)
-				if !bucketStarted || bucketMS != next {
-					flush()
-					bucketMS = next
-					bucketStarted = true
-				}
+			// 夏令时可能跳过当地午夜，桶标签不能作为判断同一天的时间下界。
+			next := resolveBucketMS(timestampMS, granularity, location)
+			if !bucketStarted || bucketMS != next {
+				flush()
+				bucketMS = next
+				bucketStarted = true
 			}
 			if latency.Valid && latency.Float64 > 0 {
 				latencies = append(latencies, latency.Float64)
