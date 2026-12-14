@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -30,11 +31,27 @@ const (
 )
 
 type Service struct {
-	store *store.Store
+	store          *store.Store
+	longRangeReads chan struct{}
 }
 
 func New(store *store.Store) *Service {
-	return &Service{store: store}
+	return &Service{store: store, longRangeReads: make(chan struct{}, 1)}
+}
+
+// 本期双片占用两个读连接。长窗口的上期统计与筛选项共享第三个，
+// 避免打开概览时同时跑四次大范围扫描。等待期间仍遵守请求取消。
+func (s *Service) acquireLongRead(ctx context.Context) error {
+	select {
+	case s.longRangeReads <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func longRange(fromMS, toMS int64) bool {
+	return toMS-fromMS > 30*24*time.Hour.Milliseconds() && runtime.GOMAXPROCS(0) >= 4
 }
 
 type Request struct {
@@ -701,7 +718,13 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 	// other concurrent requests and the background ingestion/rollup workers.
 	const analyticsConcurrency = 3
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(analyticsConcurrency)
+	parallelDays := req.Include.Summary && needsTimeline && !req.Include.TaskBuckets && granularity == "day" && longRange(req.FromMS, req.ToMS)
+	if parallelDays {
+		// 时间切片复用一条原有的并发额度，给采集与其他请求保留连接。
+		group.SetLimit(analyticsConcurrency - 1)
+	} else {
+		group.SetLimit(analyticsConcurrency)
+	}
 
 	var (
 		summary           *Summary
@@ -753,7 +776,7 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 				bucket = granularity
 			}
 			series, err := s.store.UsageSeriesWithFilter(groupCtx, filter, store.SeriesOptions{
-				Granularity: bucket, Location: location, Summary: req.Include.Summary,
+				Granularity: bucket, Location: location, Summary: req.Include.Summary, Parallel: parallelDays,
 				TaskCounts:   req.Include.Summary && !req.Include.TaskBuckets,
 				ChannelShare: req.Include.Summary && req.Include.ChannelShare,
 				APIKeyStats:  req.Include.Summary && req.Include.APIKeyStats,
@@ -801,6 +824,12 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 			prevFilter := filter
 			prevFilter.FromMS = prevFrom
 			prevFilter.ToMS = req.FromMS
+			if parallelDays {
+				if err := s.acquireLongRead(groupCtx); err != nil {
+					return err
+				}
+				defer func() { <-s.longRangeReads }()
+			}
 			stats, err := s.store.ModelStatsWithFilter(groupCtx, prevFilter, 0)
 			if err != nil {
 				return err
@@ -899,6 +928,12 @@ func (s *Service) Analytics(ctx context.Context, req Request) (Response, error) 
 	}
 	if req.Include.FilterSelectors {
 		group.Go(func() error {
+			if longRange(req.FromMS, req.ToMS) {
+				if err := s.acquireLongRead(groupCtx); err != nil {
+					return err
+				}
+				defer func() { <-s.longRangeReads }()
+			}
 			selectors, err := s.filterSelectors(groupCtx, filter)
 			if err != nil {
 				return err

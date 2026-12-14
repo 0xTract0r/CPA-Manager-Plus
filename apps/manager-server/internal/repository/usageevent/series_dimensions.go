@@ -8,6 +8,7 @@ import (
 
 // 空粒度跳过趋势，汇总请求按需读取任务、渠道与 API Key 维度。
 type SeriesOptions struct {
+	Parallel                                       bool
 	Granularity                                    string
 	Location                                       *time.Location
 	Summary, TaskCounts, ChannelShare, APIKeyStats bool
@@ -54,12 +55,19 @@ func (d *seriesDimensions) columns(opts SeriesOptions, dest *[]any) string {
 		*dest = append(*dest, &d.sourceHash)
 	}
 	if opts.TaskCounts {
-		columns += ", timestamp"
+		// 旧片只需要识别已选任务的失败记录，跳过成功事件的时间字符串。
+		if len(d.tasks) == taskBucketLimit {
+			columns += ", case when failed=1 then timestamp else '' end"
+		} else {
+			columns += ", timestamp"
+		}
 		*dest = append(*dest, &d.timestamp)
-		d.tasks = make(map[taskKey]bool)
+		if d.tasks == nil {
+			d.tasks = make(map[taskKey]bool)
+		}
 	}
 	if opts.ChannelShare || opts.APIKeyStats {
-		columns += ", coalesce(source,''), account_snapshot, auth_label_snapshot, coalesce(auth_provider_snapshot,''), coalesce(provider,'')"
+		columns += ", coalesce(source,''), account_snapshot, auth_label_snapshot, coalesce(auth_provider_snapshot,''), case when coalesce(auth_provider_snapshot,'')='' then coalesce(provider,'') else '' end"
 		*dest = append(*dest, &d.source, &d.account, &d.label, &d.snapshot, &d.provider)
 	}
 	if opts.ChannelShare {
@@ -77,7 +85,7 @@ func (d *seriesDimensions) columns(opts SeriesOptions, dest *[]any) string {
 // 倒序扫描时最先出现的 500 个不同任务即最近的 500 个。后续仍计入它们的失败重试。
 // 截止毫秒有其他任务并列时回退到共享 SQL 分组，保持与任务明细选择一致。
 func (d *seriesDimensions) addTask(ms int64, failed int) {
-	if len(d.tasks) < 500 {
+	if len(d.tasks) < taskBucketLimit {
 		if _, seen := d.tasks[d.taskKey]; !seen {
 			d.tasks[d.taskKey] = false
 			d.cutoff = ms

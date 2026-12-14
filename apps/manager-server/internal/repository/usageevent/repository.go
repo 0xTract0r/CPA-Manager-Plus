@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/model"
@@ -54,7 +55,8 @@ type Repository interface {
 }
 
 type repository struct {
-	db *sql.DB
+	seriesWorker sync.Mutex // 同一实例的所有请求最多共享一个额外读槽。
+	db           *sql.DB
 }
 
 func New(db *sql.DB) Repository {
