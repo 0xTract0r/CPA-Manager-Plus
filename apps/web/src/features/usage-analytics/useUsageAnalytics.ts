@@ -44,6 +44,7 @@ import {
   getUsageRangeBounds,
   resolveUsageGranularity,
   USAGE_ANALYTICS_DEFAULT_FILTERS,
+  USAGE_MODEL_DISPLAY_LIMIT,
   type UsageMatrixDimension,
   type UsageMatrixMetricKey,
   type UsageTrendMetricKey,
@@ -544,9 +545,17 @@ export function useUsageAnalytics() {
     adapted.credentialRows[0] ??
     null;
 
+  const trendModelSelection = activeTabState === 'models' ? selectedModelId : undefined;
   const modelTrendSeries = useMemo(
-    () => buildEntityTrendSeries(adapted.modelRows, adapted.timeline, trendMetric, 4),
-    [adapted.modelRows, adapted.timeline, trendMetric]
+    () => buildEntityTrendSeries(
+      adapted.modelRows,
+      adapted.timeline,
+      trendMetric,
+      USAGE_MODEL_DISPLAY_LIMIT,
+      adapted.modelRows,
+      trendModelSelection
+    ),
+    [adapted.modelRows, adapted.timeline, trendMetric, trendModelSelection]
   );
   const apiKeyTrendRows = useMemo(
     () => adapted.apiKeyRows.filter((row) => Boolean(getSelectableApiKeyHash(row.apiKeyHash))),

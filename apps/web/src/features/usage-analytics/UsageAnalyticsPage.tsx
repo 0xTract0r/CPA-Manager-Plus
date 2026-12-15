@@ -62,6 +62,7 @@ import {
   USAGE_HEATMAP_METRICS,
   USAGE_HEATMAP_SCALE_MODES,
   USAGE_METRICS,
+  USAGE_MODEL_DISPLAY_LIMIT,
   USAGE_SUCCESS_RATE_WATCH_THRESHOLD,
   USAGE_TIME_RANGES,
   type UsageAnalyticsTab,
@@ -214,7 +215,10 @@ const lightUsageChartTheme: UsageChartTheme = {
     tokens: '#14b8a6',
     cost: '#f59e0b',
   },
-  categoryPalette: ['#409eff', '#14b8a6', '#f59e0b', '#f56c6c', '#94a3b8'],
+  categoryPalette: [
+    '#409eff', '#14b8a6', '#f59e0b', '#f56c6c', '#94a3b8',
+    '#8b5cf6', '#db2777', '#65a30d', '#0e7490',
+  ],
   heatmapColors: ['#eff6ff', '#93c5fd', '#409eff', '#0f766e'],
   healthColors: {
     failure: '#f56c6c',
@@ -255,7 +259,10 @@ const darkUsageChartTheme: UsageChartTheme = {
     tokens: '#2dd4bf',
     cost: '#fbbf24',
   },
-  categoryPalette: ['#79bbff', '#2dd4bf', '#fbbf24', '#fab6b6', '#a3a6ad'],
+  categoryPalette: [
+    '#79bbff', '#2dd4bf', '#fbbf24', '#fab6b6', '#a3a6ad',
+    '#c4b5fd', '#f9a8d4', '#a3e635', '#67e8f9',
+  ],
   heatmapColors: ['#102f4f', '#1d5f98', '#409eff', '#79bbff'],
   healthColors: {
     failure: '#fab6b6',
@@ -829,12 +836,13 @@ function UsageLineChart({
 function CostShareChart({ rows }: { rows: UsageRankRow[] }) {
   const { t } = useTranslation();
   const chartTheme = useUsageChartTheme();
+  const [showAll, setShowAll] = useState(false);
   const totalCost = rows.reduce((sum, row) => sum + row.estimatedCost, 0);
-  const chartRows = [...rows]
+  const rankedRows = rows
     .filter((row) => row.estimatedCost > 0)
-    .sort((left, right) => right.estimatedCost - left.estimatedCost)
-    .slice(0, 5);
-  const maxCost = Math.max(...chartRows.map((row) => row.estimatedCost), 0);
+    .sort((left, right) => right.estimatedCost - left.estimatedCost);
+  const chartRows = showAll ? rankedRows : rankedRows.slice(0, USAGE_MODEL_DISPLAY_LIMIT);
+  const maxCost = rankedRows[0]?.estimatedCost ?? 0;
 
   if (totalCost <= 0 || chartRows.length === 0) {
     return (
@@ -851,6 +859,18 @@ function CostShareChart({ rows }: { rows: UsageRankRow[] }) {
         <span>{t('usage_analytics.total_cost')}</span>
         <strong>{formatMetricValue('estimatedCost', totalCost)}</strong>
       </div>
+      {rankedRows.length > USAGE_MODEL_DISPLAY_LIMIT ? (
+        <button
+          type="button"
+          className={styles.filterActionButton}
+          aria-expanded={showAll}
+          onClick={() => setShowAll((open) => !open)}
+        >
+          {showAll
+            ? t('usage_analytics.rank_collapse')
+            : t('usage_analytics.rank_show_all', { count: rankedRows.length })}
+        </button>
+      ) : null}
       <div className={styles.costShareRankList}>
         {chartRows.map((row, index) => (
           <div
@@ -1968,6 +1988,7 @@ function EntityTrendChart({
   const { t } = useTranslation();
   const chartTheme = useUsageChartTheme();
   const hasHighlight = Boolean(highlightId && series.some((item) => item.id === highlightId));
+  const hasExpandedLegend = series.length > 4;
   const option = useMemo<EntityTrendChartOption>(
     () => ({
       animationDuration: 260,
@@ -1975,8 +1996,9 @@ function EntityTrendChart({
       color: series.map(
         (_, index) => chartTheme.categoryPalette[index % chartTheme.categoryPalette.length]
       ),
-      grid: { bottom: 34, containLabel: true, left: 8, right: 18, top: 18 },
+      grid: { bottom: hasExpandedLegend ? 48 : 34, containLabel: true, left: 8, right: 18, top: 18 },
       legend: {
+        type: hasExpandedLegend ? 'scroll' : 'plain',
         bottom: 0,
         icon: 'circle',
         itemHeight: 8,
@@ -2044,7 +2066,7 @@ function EntityTrendChart({
         };
       }),
     }),
-    [chartTheme, hasHighlight, highlightId, metric, series]
+    [chartTheme, hasExpandedLegend, hasHighlight, highlightId, metric, series]
   );
 
   if (series.length === 0) {
@@ -2060,7 +2082,7 @@ function EntityTrendChart({
     <EChartsView
       option={option}
       className={styles.echartsCanvas}
-      style={{ height: 260 }}
+      style={{ height: hasExpandedLegend ? chartHeight : 260 }}
       ariaLabel={t('usage_analytics.entity_trend_title')}
     />
   );
@@ -2573,9 +2595,11 @@ function UsageAnalyticsPageInner() {
     !usage.error &&
     !usage.cancelled &&
     !hasUsageData(usage.summary, usage.timeline);
-  const rankRowLimit = 8;
   const credentialRankRowLimit = 10;
-  const visibleModelRows = showAllModels ? usage.modelRows : usage.modelRows.slice(0, rankRowLimit);
+  const visibleModelRows = showAllModels
+    ? usage.modelRows
+    : usage.modelRows.slice(0, USAGE_MODEL_DISPLAY_LIMIT);
+  const modelCostBounds = usage.previousBounds ?? usage.bounds;
   const visibleApiKeyRows = usage.apiKeyRows.slice(0, 8);
   const selectedApiKeyHash = getSelectableApiKeyHash(usage.selectedApiKey?.apiKeyHash);
   const visibleCredentialRows = usage.credentialRows.slice(0, credentialRankRowLimit);
@@ -3205,7 +3229,7 @@ function UsageAnalyticsPageInner() {
           <section className={styles.tablePanel}>
             <div className={styles.panelHeader}>
               <h2>{t('usage_analytics.model_rank_title')}</h2>
-              {usage.modelRows.length > rankRowLimit ? (
+              {usage.modelRows.length > USAGE_MODEL_DISPLAY_LIMIT ? (
                 <button
                   type="button"
                   className={styles.filterActionButton}
@@ -3257,7 +3281,22 @@ function UsageAnalyticsPageInner() {
               />
             </div>
             <div className={styles.panel}>
-              <h2>{t('usage_analytics.cost_share_title')}</h2>
+              <div className={styles.panelHeader}>
+                <div>
+                  <h2>{t('usage_analytics.cost_share_title')}</h2>
+                  {modelCostBounds ? (
+                    <p>
+                      <time dateTime={new Date(modelCostBounds.fromMs).toISOString()}>
+                        {formatLocalDateTime(modelCostBounds.fromMs, i18n.language)}
+                      </time>
+                      {' – '}
+                      <time dateTime={new Date(modelCostBounds.toMs).toISOString()}>
+                        {formatLocalDateTime(modelCostBounds.toMs, i18n.language)}
+                      </time>
+                    </p>
+                  ) : null}
+                </div>
+              </div>
               <CostShareChart rows={usage.modelRows} />
             </div>
           </section>
