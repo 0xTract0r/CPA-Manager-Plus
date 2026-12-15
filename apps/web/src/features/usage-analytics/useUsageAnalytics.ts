@@ -50,6 +50,7 @@ import {
   type UsageTrendMetricKey,
   type UsageAnalyticsFiltersState,
   type UsageAnalyticsTab,
+  type UsageAnalyticsTimeRange,
   type UsageSelectedFilterKey,
   type UsageAnomalyAnalysis,
   type UsageHeatmapCellSelection,
@@ -401,10 +402,17 @@ export function useUsageAnalytics() {
     data: NonNullable<typeof analytics.data>;
     tab: UsageAnalyticsTab;
     grain: string;
+    timeRange: UsageAnalyticsTimeRange;
     session?: object;
   }>();
   if (!analytics.dataStale && analytics.data && analytics.data !== lastGood?.data) {
-    setLastGood({data:analytics.data,tab:activeTabState,grain:resolvedGranularity,session:analytics.session});
+    setLastGood({
+      data: analytics.data,
+      tab: activeTabState,
+      grain: resolvedGranularity,
+      timeRange: filters.timeRange,
+      session: analytics.session,
+    });
   }
   const lastGoodAnalyticsData = lastGood && lastGood.session === analytics.session &&
     lastGood.tab === activeTabState && lastGood.grain === resolvedGranularity ? lastGood.data : null;
@@ -421,6 +429,10 @@ export function useUsageAnalytics() {
   const partial = analytics.progress?.partial;
   const isFirstLoad = analytics.loading && !hasPreviousAnalyticsData && !partial;
   const isUpdating = analytics.loading && hasPreviousAnalyticsData && !partial;
+  const previousBounds = hasPreviousAnalyticsData && !partial &&
+    (analytics.dataStale || analytics.loading || analytics.error || analytics.cancelled)
+    ? analytics.dataBounds
+    : undefined;
 
   const filterSelectorsInclude = useMemo(() => buildUsageAnalyticsFilterSelectorsInclude(), []);
   const filterSelectorsDataScopeKey = useMemo(
@@ -778,7 +790,8 @@ export function useUsageAnalytics() {
     progress: analytics.progress,
     cancelled: analytics.cancelled,
     background: analytics.background,
-    previousBounds: hasPreviousAnalyticsData && !partial && (analytics.dataStale || analytics.loading || analytics.error || analytics.cancelled) ? analytics.dataBounds : undefined,
+    previousBounds,
+    previousTimeRange: previousBounds ? lastGood?.timeRange : undefined,
     noSnapshot: !hasPreviousAnalyticsData && !partial,
     selectorError: filterSelectorsAnalytics.error,
     keepRunning: () => {

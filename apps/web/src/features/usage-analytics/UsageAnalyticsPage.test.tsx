@@ -495,7 +495,10 @@ describe('UsageAnalyticsPage', () => {
       const model = index === 5 ? 'gpt-6.3-astra' : `model-${index + 1}`;
       return createRankRow({ id: model, label: model, model, estimatedCost: 10 - index });
     });
-    mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds, previousBounds });
+    const filters = { ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'custom' };
+    mocks.usageState = createUsageState({
+      activeTab: 'models', modelRows, bounds, filters, previousBounds, previousTimeRange: '30d',
+    });
     const renderer = renderPage();
     const costCard = () => renderer.root.findAllByType('h2')
       .find((node) => getText(node) === 'usage_analytics.cost_share_title')
@@ -505,11 +508,13 @@ describe('UsageAnalyticsPage', () => {
     const displayedBounds = () =>
       costCard()?.findAllByType('time').map((node) => node.props.dateTime);
     expect(displayedBounds()).toEqual(['2026-11-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
+    expect(getText(costCard()!)).toContain('usage_analytics.range_30d');
     expect(costRows()).toHaveLength(8);
     expect(costRows()?.[5].props.title).toContain('gpt-6.3-astra $5.00 9.09%');
-    mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds });
+    mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds, filters });
     act(() => renderer.update(<UsageAnalyticsPage />));
     expect(displayedBounds()).toEqual(['2026-12-12T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
+    expect(getText(costCard()!)).not.toContain('usage_analytics.range_');
     const showAll = costCard()?.findByType('button');
     if (!showAll) throw new Error('Cost share expansion button not found');
     clickHostButton(showAll);
