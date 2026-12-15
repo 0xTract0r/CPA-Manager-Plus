@@ -1800,26 +1800,29 @@ export const buildEntityTrendSeries = (
   timeline: UsageTimelinePoint[],
   metric: UsageTrendMetricKey,
   limit = 4,
-  shareRows = rows
+  shareRows = rows,
+  selectedId?: string
 ): UsageEntityTrendSeries[] => {
   const total = sumUsageRows(shareRows, metric);
   const colors = ['#2563eb', '#0ea5a7', '#f59e0b', '#ef4444', '#64748b'];
-  return rows
-    .filter((row) => usageRankMetricValue(row, metric) > 0)
-    .slice(0, limit)
-    .map((row, index) => {
-      const share = safeShare(usageRankMetricValue(row, metric), total);
-      return {
-        id: row.id,
-        label: row.label,
-        color: colors[index % colors.length],
-        points: timeline.map((point) => ({
-          bucketMs: point.bucketMs,
-          label: point.label,
-          value: point[metric] * share,
-        })),
-      };
-    });
+  const eligibleRows = rows.filter((row) => usageRankMetricValue(row, metric) > 0);
+  const visibleRows = eligibleRows.slice(0, limit);
+  const selectedRow = eligibleRows.find((row) => row.id === selectedId);
+  if (selectedRow && !visibleRows.includes(selectedRow)) visibleRows.push(selectedRow);
+
+  return visibleRows.map((row, index) => {
+    const share = safeShare(usageRankMetricValue(row, metric), total);
+    return {
+      id: row.id,
+      label: row.label,
+      color: colors[index % colors.length],
+      points: timeline.map((point) => ({
+        bucketMs: point.bucketMs,
+        label: point.label,
+        value: point[metric] * share,
+      })),
+    };
+  });
 };
 
 const usageCredentialTimelineMetricValue = (
@@ -1996,6 +1999,7 @@ export const buildCredentialQuotaRows = (
   });
 
 // Shared thresholds so insights and summary cards stay on the same definition.
+export const USAGE_MODEL_DISPLAY_LIMIT = 8;
 export const USAGE_MODEL_TOP_SHARE_THRESHOLD = 0.45;
 export const USAGE_MODEL_LONG_TAIL_SHARE = 0.08;
 export const USAGE_SUCCESS_RATE_WATCH_THRESHOLD = 0.97;

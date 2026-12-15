@@ -488,6 +488,36 @@ beforeEach(() => {
 });
 
 describe('UsageAnalyticsPage', () => {
+  it('shows the cost share range for the rendered snapshot and expands beyond eight models', () => {
+    const previousBounds = { fromMs: Date.UTC(2026, 10, 15), toMs: Date.UTC(2026, 11, 15) };
+    const bounds = { fromMs: Date.UTC(2026, 11, 12), toMs: Date.UTC(2026, 11, 15) };
+    const modelRows = Array.from({ length: 10 }, (_, index) => {
+      const model = index === 5 ? 'gpt-6.3-astra' : `model-${index + 1}`;
+      return createRankRow({ id: model, label: model, model, estimatedCost: 10 - index });
+    });
+    mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds, previousBounds });
+    const renderer = renderPage();
+    const costCard = () => renderer.root.findAllByType('h2')
+      .find((node) => getText(node) === 'usage_analytics.cost_share_title')
+      ?.parent?.parent?.parent;
+    const costRows = () =>
+      costCard()?.findAllByType('div').filter((node) => node.props.title);
+    const displayedBounds = () =>
+      costCard()?.findAllByType('time').map((node) => node.props.dateTime);
+    expect(displayedBounds()).toEqual(['2026-11-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
+    expect(costRows()).toHaveLength(8);
+    expect(costRows()?.[5].props.title).toContain('gpt-6.3-astra $5.00 9.09%');
+    mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds });
+    act(() => renderer.update(<UsageAnalyticsPage />));
+    expect(displayedBounds()).toEqual(['2026-12-12T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
+    const showAll = costCard()?.findByType('button');
+    if (!showAll) throw new Error('Cost share expansion button not found');
+    clickHostButton(showAll);
+    expect(costRows()).toHaveLength(10);
+    clickHostButton(showAll);
+    expect(costRows()).toHaveLength(8);
+  });
+
   it('renders overview as the default tab with risk, trend, and contribution panels', () => {
     const renderer = renderPage();
     const text = getText(renderer.root);
