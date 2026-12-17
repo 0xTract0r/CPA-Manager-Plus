@@ -943,6 +943,46 @@ describe('useUsageAnalytics request orchestration', () => {
     expect(latestResult?.isUpdating).toBe(true);
   });
 
+  it('exposes the range of the still-rendered snapshot while a new range is loading', async () => {
+    const populatedResponse = {
+      ...emptyAnalyticsResponse,
+      summary: { ...fullSummary, total_calls: 42, total_tokens: 4200 },
+    };
+    useMonitoringAnalyticsMock.mockImplementation((params) => {
+      const base = resultFor(params);
+      if (params.include?.summary) {
+        return { ...base, loading: false, dataStale: false, data: populatedResponse };
+      }
+      return base;
+    });
+    await renderHook();
+    const settledBounds = latestResult?.bounds;
+    expect(settledBounds).toBeTruthy();
+    expect(latestResult?.filters.timeRange).toBe('24h');
+    // 数据已对上当前范围：不提供“旧区间”，卡片直接用当前 bounds。
+    expect(latestResult?.previousBounds).toBeUndefined();
+    expect(latestResult?.previousTimeRange).toBeUndefined();
+
+    useMonitoringAnalyticsMock.mockImplementation((params) => {
+      const base = resultFor(params);
+      if (params.include?.summary) {
+        return { ...base, loading: true, dataStale: true, data: populatedResponse };
+      }
+      return base;
+    });
+    await act(async () => {
+      latestResult?.setFilters({ timeRange: '30d' });
+      await Promise.resolve();
+    });
+
+    // 切到 30 天但新数据未到：页面仍展示 24h 数据，区间与档位都应指向旧快照。
+    expect(latestResult?.filters.timeRange).toBe('30d');
+    expect(latestResult?.isUpdating).toBe(true);
+    expect(latestResult?.bounds).not.toEqual(settledBounds);
+    expect(latestResult?.previousBounds).toEqual(settledBounds);
+    expect(latestResult?.previousTimeRange).toBe('24h');
+  });
+
   it('reports isFirstLoad only before any successful data has ever arrived', async () => {
     useMonitoringAnalyticsMock.mockImplementation((params) => {
       const base = resultFor(params);

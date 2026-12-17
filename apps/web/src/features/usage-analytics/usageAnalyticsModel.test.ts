@@ -48,6 +48,7 @@ import {
   resolveUsageGranularity,
   UNATTRIBUTED_API_KEY_LABEL,
   USAGE_ANALYTICS_DEFAULT_FILTERS,
+  USAGE_MODEL_DISPLAY_LIMIT,
 } from './usageAnalyticsModel';
 
 const NOW_MS = Date.UTC(2026, 5, 4, 12, 0, 0);
@@ -1936,6 +1937,46 @@ describe('model rank derivations', () => {
     expect(series).toHaveLength(1);
     expect(series[0].id).toBe('abcdef1234567890');
     expect(series[0].points[0].value).toBe(40);
+  });
+
+  it('caps model trend lines at the display limit and appends a selected model beyond it', () => {
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      rankRow({ id: `model-${index + 1}`, label: `model-${index + 1}`, requestCount: 10 - index })
+    );
+    const timeline = buildUsageTimeline(
+      [{ bucket_ms: NOW_MS, label: '', calls: 55, tokens: 55, success: 55, failure: 0 }],
+      'hour'
+    );
+
+    const capped = buildEntityTrendSeries(
+      rows,
+      timeline,
+      'requestCount',
+      USAGE_MODEL_DISPLAY_LIMIT
+    );
+    expect(USAGE_MODEL_DISPLAY_LIMIT).toBe(8);
+    expect(capped.map((item) => item.id)).toEqual(rows.slice(0, 8).map((row) => row.id));
+
+    const withSelection = buildEntityTrendSeries(
+      rows,
+      timeline,
+      'requestCount',
+      USAGE_MODEL_DISPLAY_LIMIT,
+      rows,
+      'model-10'
+    );
+    expect(withSelection).toHaveLength(9);
+    expect(withSelection[8].id).toBe('model-10');
+    expect(withSelection[8].points[0].value).toBeCloseTo(1);
+
+    // 已在上限内的选中项不重复追加；无数值的选中项也不追加。
+    expect(buildEntityTrendSeries(rows, timeline, 'requestCount', 8, rows, 'model-2')).toHaveLength(
+      8
+    );
+    const zeroRow = rankRow({ id: 'idle-model', requestCount: 0 });
+    expect(
+      buildEntityTrendSeries([...rows, zeroRow], timeline, 'requestCount', 8, rows, 'idle-model')
+    ).toHaveLength(8);
   });
 });
 

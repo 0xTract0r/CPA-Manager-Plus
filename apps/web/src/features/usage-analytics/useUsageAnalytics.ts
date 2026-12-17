@@ -48,6 +48,9 @@ import {
   getUsageRangeBounds,
   resolveUsageGranularity,
   USAGE_ANALYTICS_DEFAULT_FILTERS,
+  USAGE_MODEL_DISPLAY_LIMIT,
+  type UsageAnalyticsRangeBounds,
+  type UsageAnalyticsTimeRange,
   type UsageMatrixDimension,
   type UsageMatrixMetricKey,
   type UsageTrendMetricKey,
@@ -420,14 +423,27 @@ export function useUsageAnalytics() {
   // 用 render 期条件 setState（React 官方「render 期按需调整 state」模式）替代 render 期
   // 写 ref：新的成功数据到达时同步落库，React 立即重渲染（丢弃中间输出、不 commit、无 effect 延迟），
   // 语义与原先「render 期同步更新 ref」等价，但对 React 保持响应式可追踪。
-  // 守卫里的 `analytics.data !== lastGoodAnalyticsData` 用引用相等短路，防止 render 期 setState 无限循环。
-  const [lastGoodAnalyticsData, setLastGoodAnalyticsData] = useState<typeof analytics.data>(null);
-  if (!analytics.dataStale && analytics.data && analytics.data !== lastGoodAnalyticsData) {
-    setLastGoodAnalyticsData(analytics.data);
+  // 守卫里的 `analytics.data !== lastGood?.data` 用引用相等短路，防止 render 期 setState 无限循环。
+  // 同时记下这份数据落库时的时间区间与档位，供成本占比等卡片在刷新期间标注“正在展示的旧数据区间”。
+  const [lastGood, setLastGood] = useState<{
+    data: NonNullable<typeof analytics.data>;
+    bounds: UsageAnalyticsRangeBounds | null;
+    timeRange: UsageAnalyticsTimeRange;
+  } | null>(null);
+  if (!analytics.dataStale && analytics.data && analytics.data !== lastGood?.data) {
+    setLastGood({ data: analytics.data, bounds, timeRange: filters.timeRange });
   }
+  const lastGoodAnalyticsData = lastGood?.data ?? null;
   const hasPreviousAnalyticsData = lastGoodAnalyticsData !== null;
   const isFirstLoad = analytics.loading && !hasPreviousAnalyticsData;
   const isUpdating = (analytics.loading || analytics.dataStale) && hasPreviousAnalyticsData;
+  // 刷新、切换范围或请求失败时页面仍展示上一份成功数据，此时对外给出那份数据对应的区间。
+  const previousBounds =
+    hasPreviousAnalyticsData &&
+    (analytics.loading || analytics.dataStale || Boolean(analytics.error))
+      ? (lastGood?.bounds ?? undefined)
+      : undefined;
+  const previousTimeRange = previousBounds ? lastGood?.timeRange : undefined;
 
   const filterSelectorsInclude = useMemo(() => buildUsageAnalyticsFilterSelectorsInclude(), []);
   const filterSelectorsDataScopeKey = useMemo(
@@ -618,9 +634,18 @@ export function useUsageAnalytics() {
     adapted.credentialRows[0] ??
     null;
 
+  const trendModelSelection = activeTabState === 'models' ? selectedModelId : undefined;
   const modelTrendSeries = useMemo(
-    () => buildEntityTrendSeries(adapted.modelRows, adapted.timeline, trendMetric, 4),
-    [adapted.modelRows, adapted.timeline, trendMetric]
+    () =>
+      buildEntityTrendSeries(
+        adapted.modelRows,
+        adapted.timeline,
+        trendMetric,
+        USAGE_MODEL_DISPLAY_LIMIT,
+        adapted.modelRows,
+        trendModelSelection
+      ),
+    [adapted.modelRows, adapted.timeline, trendMetric, trendModelSelection]
   );
   const apiKeyTrendSeries = useMemo(
     () =>
@@ -927,6 +952,8 @@ export function useUsageAnalytics() {
     activeTab: activeTabState,
     setActiveTab,
     bounds,
+    previousBounds,
+    previousTimeRange,
     resolvedGranularity,
     loading: analytics.loading,
     // isUpdating: 已有过成功数据、正在刷新/切筛选中——UI 应该继续展示旧数据并叠加轻量遮罩，

@@ -549,6 +549,124 @@ beforeEach(() => {
 });
 
 describe('UsageAnalyticsPage', () => {
+  it('shows the cost share range for the rendered snapshot and expands beyond eight models', () => {
+    const previousBounds = { fromMs: Date.UTC(2026, 10, 15), toMs: Date.UTC(2026, 11, 15) };
+    const bounds = { fromMs: Date.UTC(2026, 11, 12), toMs: Date.UTC(2026, 11, 15) };
+    const modelRows = Array.from({ length: 10 }, (_, index) => {
+      const model = index === 5 ? 'gpt-6.3-astra' : `model-${index + 1}`;
+      return createRankRow({ id: model, label: model, model, estimatedCost: 10 - index });
+    });
+    const filters = { ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'custom' };
+    // 刷新中：页面仍展示 30 天旧数据，卡片必须标旧区间与旧档位，而不是新选的自定义区间。
+    mocks.usageState = createUsageState({
+      activeTab: 'models',
+      modelRows,
+      bounds,
+      filters,
+      previousBounds,
+      previousTimeRange: '30d',
+    });
+    const renderer = renderPage();
+    const costCard = () =>
+      renderer.root
+        .findAllByType('h2')
+        .find((node) => getText(node) === 'usage_analytics.cost_share_title')?.parent?.parent
+        ?.parent;
+    const costRows = () =>
+      costCard()
+        ?.findAllByType('div')
+        .filter((node) => node.props.title);
+    const displayedBounds = () =>
+      costCard()
+        ?.findAllByType('time')
+        .map((node) => node.props.dateTime);
+    expect(displayedBounds()).toEqual(['2026-11-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
+    expect(getText(costCard()!)).toContain('usage_analytics.range_30d');
+    expect(costRows()).toHaveLength(8);
+    expect(costRows()?.[5].props.title).toContain('gpt-6.3-astra $5.00 9.09%');
+
+    // 新数据到达：自定义区间只显示起止时刻，不再出现档位名。
+    mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds, filters });
+    act(() => renderer.update(<UsageAnalyticsPage />));
+    expect(displayedBounds()).toEqual(['2026-12-12T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
+    expect(getText(costCard()!)).not.toContain('usage_analytics.range_');
+
+    const showAll = costCard()?.findByType('button');
+    if (!showAll) throw new Error('Cost share expansion button not found');
+    expect(getText(showAll)).toBe('usage_analytics.rank_show_all');
+    expect(mocks.translationCalls).toContainEqual(['usage_analytics.rank_show_all', { count: 10 }]);
+    expect(showAll.props['aria-expanded']).toBe(false);
+    const list = costCard()?.findAll((node) => node.props.id === showAll.props['aria-controls']);
+    expect(list?.[0]?.props.style).toMatchObject({ '--cost-share-visible-rows': 8 });
+    clickHostButton(showAll);
+    expect(costRows()).toHaveLength(10);
+    expect(costCard()?.findByType('button').props['aria-expanded']).toBe(true);
+    clickHostButton(costCard()!.findByType('button'));
+    expect(costRows()).toHaveLength(8);
+  });
+
+  it('keeps the cost share heading and range visible when the snapshot has no cost', () => {
+    mocks.usageState = createUsageState({
+      activeTab: 'models',
+      modelRows: [createRankRow({ estimatedCost: 0 })],
+      filters: { ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '7d' },
+    });
+    const renderer = renderPage();
+    const heading = renderer.root
+      .findAllByType('h2')
+      .find((node) => getText(node) === 'usage_analytics.cost_share_title');
+    const card = heading?.parent?.parent?.parent;
+    if (!card) throw new Error('Cost share card not found');
+    expect(getText(card)).toContain('usage_analytics.range_7d');
+    expect(card.findAllByType('time')).toHaveLength(2);
+    expect(card.findAllByType('button')).toHaveLength(0);
+    expect(card.findAll((node) => Boolean(node.props.title))).toHaveLength(0);
+  });
+
+  it('fills the model trend panel and titles trend tooltips with the bucket time', () => {
+    const point = createTimelinePoint();
+    const series = Array.from({ length: 6 }, (_, index) => ({
+      id: `model-${index + 1}`,
+      label: `model-${index + 1}`,
+      color: '#2563eb',
+      points: [{ bucketMs: point.bucketMs, label: point.label, value: 12 - index }],
+    }));
+    mocks.usageState = createUsageState({
+      activeTab: 'models',
+      modelTrendSeries: series,
+      resolvedGranularity: 'day',
+    });
+    const renderer = renderPage();
+    const trendCharts = renderer.root
+      .findAllByType(EChartsView)
+      .filter((node) => node.props.ariaLabel === 'usage_analytics.entity_trend_title');
+    expect(trendCharts).toHaveLength(1);
+    expect(trendCharts[0].props.style).toEqual({ height: '100%' });
+    const formatter = trendCharts[0].props.option.tooltip.formatter as (params: unknown) => string;
+    const html = formatter([{ dataIndex: 0, marker: '', seriesName: 'model-1', data: 12 }]);
+    // 按日粒度只显示日期（全局时区 UTC+8），不带时刻。
+    expect(html).toContain('2026-05-29');
+    expect(html).not.toMatch(/2026-05-29 \d{2}:\d{2}/);
+
+    mocks.usageState = createUsageState({ activeTab: 'trends', modelTrendSeries: series });
+    act(() => renderer.update(<UsageAnalyticsPage />));
+    const trendTabChart = renderer.root
+      .findAllByType(EChartsView)
+      .find(
+        (node) =>
+          node.props.ariaLabel === 'usage_analytics.entity_trend_title' &&
+          node.props.option.series.length === 6
+      );
+    // 趋势页签对比图不填充，序列超过 4 条时加高到 360。
+    expect(trendTabChart?.props.style).toEqual({ height: 360 });
+    const hourlyFormatter = trendTabChart?.props.option.tooltip.formatter as (
+      params: unknown
+    ) => string;
+    expect(
+      hourlyFormatter([{ dataIndex: 0, marker: '', seriesName: 'model-1', data: 12 }])
+    ).toMatch(/2026-05-29 \d{2}:\d{2}/);
+  });
+
   it('renders overview as the default tab with risk, trend, and contribution panels', () => {
     const renderer = renderPage();
     const text = getText(renderer.root);

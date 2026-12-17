@@ -5,6 +5,7 @@ import { isDemoMode, prefixRouteBase } from '@/features/demo/demoMode';
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -47,6 +48,7 @@ import {
   IconX,
 } from '@/components/ui/icons';
 import { resolveAccountIdentity } from '@/utils/accountIdentity';
+import { formatInUtc8 } from '@/utils/datetime';
 import { useNotificationStore, useThemeStore } from '@/stores';
 import { copyToClipboard } from '@/utils/clipboard';
 import { formatCompactUsd } from '@/utils/usage';
@@ -75,11 +77,14 @@ import {
   USAGE_HEATMAP_METRICS,
   USAGE_HEATMAP_SCALE_MODES,
   USAGE_METRICS,
+  USAGE_MODEL_DISPLAY_LIMIT,
   USAGE_SUCCESS_RATE_WATCH_THRESHOLD,
   USAGE_TIME_RANGES,
   type UsageAnalyticsTab,
   type UsageEntityTrendSeries,
   type UsageAnalyticsGranularity,
+  type UsageAnalyticsResolvedGranularity,
+  type UsageAnalyticsTimeRange,
   type UsageAnalyticsCacheStatus,
   type UsageAnalyticsLatencyFilter,
   type UsageAnalyticsStatus,
@@ -227,7 +232,17 @@ const lightUsageChartTheme: UsageChartTheme = {
     tokens: '#14b8a6',
     cost: '#f59e0b',
   },
-  categoryPalette: ['#409eff', '#14b8a6', '#f59e0b', '#f56c6c', '#94a3b8'],
+  categoryPalette: [
+    '#409eff',
+    '#14b8a6',
+    '#f59e0b',
+    '#f56c6c',
+    '#94a3b8',
+    '#8b5cf6',
+    '#db2777',
+    '#65a30d',
+    '#0e7490',
+  ],
   heatmapColors: ['#eff6ff', '#93c5fd', '#409eff', '#0f766e'],
   healthColors: {
     failure: '#f56c6c',
@@ -268,7 +283,17 @@ const darkUsageChartTheme: UsageChartTheme = {
     tokens: '#2dd4bf',
     cost: '#fbbf24',
   },
-  categoryPalette: ['#79bbff', '#2dd4bf', '#fbbf24', '#fab6b6', '#a3a6ad'],
+  categoryPalette: [
+    '#79bbff',
+    '#2dd4bf',
+    '#fbbf24',
+    '#fab6b6',
+    '#a3a6ad',
+    '#c4b5fd',
+    '#f9a8d4',
+    '#a3e635',
+    '#67e8f9',
+  ],
   heatmapColors: ['#102f4f', '#1d5f98', '#409eff', '#79bbff'],
   healthColors: {
     failure: '#fab6b6',
@@ -847,72 +872,124 @@ function UsageLineChart({
   );
 }
 
-function CostShareChart({ rows }: { rows: UsageRankRow[] }) {
-  const { t } = useTranslation();
+function CostSharePanel({
+  rows,
+  bounds,
+  timeRange,
+}: {
+  rows: UsageRankRow[];
+  bounds: { fromMs: number; toMs: number } | null;
+  timeRange: UsageAnalyticsTimeRange;
+}) {
+  const { t, i18n } = useTranslation();
   const chartTheme = useUsageChartTheme();
+  const [showAll, setShowAll] = useState(false);
+  const listId = useId();
   const totalCost = rows.reduce((sum, row) => sum + row.estimatedCost, 0);
-  const chartRows = [...rows]
+  const rankedRows = rows
     .filter((row) => row.estimatedCost > 0)
-    .sort((left, right) => right.estimatedCost - left.estimatedCost)
-    .slice(0, 5);
-  const maxCost = Math.max(...chartRows.map((row) => row.estimatedCost), 0);
-
-  if (totalCost <= 0 || chartRows.length === 0) {
-    return (
-      <div className={styles.chartEmptyInline}>
-        <IconInbox size={24} />
-        <span>{formatMetricValue('estimatedCost', 0)}</span>
-      </div>
-    );
-  }
+    .sort((left, right) => right.estimatedCost - left.estimatedCost);
+  const chartRows = showAll ? rankedRows : rankedRows.slice(0, USAGE_MODEL_DISPLAY_LIMIT);
+  const maxCost = rankedRows[0]?.estimatedCost ?? 0;
+  const hasCost = totalCost > 0 && chartRows.length > 0;
 
   return (
-    <div className={styles.costShareChart}>
-      <div className={styles.costShareSummary}>
-        <span>{t('usage_analytics.total_cost')}</span>
-        <strong>{formatMetricValue('estimatedCost', totalCost)}</strong>
+    <div className={styles.panel}>
+      <div>
+        <div className={styles.costShareHeading}>
+          <h2>{t('usage_analytics.cost_share_title')}</h2>
+          {hasCost && rankedRows.length > USAGE_MODEL_DISPLAY_LIMIT ? (
+            <button
+              type="button"
+              className={styles.filterActionButton}
+              aria-expanded={showAll}
+              aria-controls={listId}
+              onClick={() => setShowAll((open) => !open)}
+            >
+              {showAll
+                ? t('usage_analytics.rank_collapse')
+                : t('usage_analytics.rank_show_all', { count: rankedRows.length })}
+            </button>
+          ) : null}
+        </div>
+        {bounds ? (
+          <p className={styles.costShareRange}>
+            {timeRange !== 'custom' ? (
+              <strong>{t(`usage_analytics.range_${timeRange}`)}</strong>
+            ) : null}
+            <span>
+              <time dateTime={new Date(bounds.fromMs).toISOString()}>
+                {formatLocalDateTime(bounds.fromMs, i18n.language)}
+              </time>
+              {' – '}
+              <time dateTime={new Date(bounds.toMs).toISOString()}>
+                {formatLocalDateTime(bounds.toMs, i18n.language)}
+              </time>
+            </span>
+          </p>
+        ) : null}
       </div>
-      <div className={styles.costShareRankList}>
-        {chartRows.map((row, index) => (
-          <div
-            key={row.id}
-            className={styles.costShareRankRow}
-            title={`${row.label} ${formatMetricValue('estimatedCost', row.estimatedCost)} ${formatPercent(
-              row.estimatedCost / totalCost
-            )}`}
-          >
-            <span className={styles.costShareRankHeader}>
-              <span className={styles.costShareRankIdentity}>
-                <i
-                  className={styles.costShareRankSwatch}
-                  style={{
-                    background:
-                      chartTheme.categoryPalette[index % chartTheme.categoryPalette.length],
-                  }}
-                  aria-hidden="true"
-                />
-                <span>{row.label}</span>
-              </span>
-              <span className={styles.costShareRankMeta}>
-                <strong>{formatMetricValue('estimatedCost', row.estimatedCost)}</strong>
-                <span>{formatPercent(row.estimatedCost / totalCost)}</span>
-              </span>
-            </span>
-            <span className={styles.costShareRankTrack} aria-hidden="true">
-              <span
-                className={styles.costShareRankBar}
-                style={
-                  {
-                    '--rank-color':
-                      chartTheme.categoryPalette[index % chartTheme.categoryPalette.length],
-                    '--rank-share': maxCost > 0 ? row.estimatedCost / maxCost : 0,
-                  } as CostShareRankStyle
-                }
-              />
-            </span>
+      {hasCost ? (
+        <div className={styles.costShareChart}>
+          <div className={styles.costShareSummary}>
+            <span>{t('usage_analytics.total_cost')}</span>
+            <strong>{formatMetricValue('estimatedCost', totalCost)}</strong>
           </div>
-        ))}
-      </div>
+          <div
+            id={listId}
+            className={styles.costShareRankList}
+            style={{ '--cost-share-visible-rows': USAGE_MODEL_DISPLAY_LIMIT } as CSSProperties}
+            role={showAll ? 'region' : undefined}
+            aria-label={showAll ? t('usage_analytics.cost_share_title') : undefined}
+            tabIndex={showAll ? 0 : undefined}
+          >
+            {chartRows.map((row, index) => (
+              <div
+                key={row.id}
+                className={styles.costShareRankRow}
+                title={`${row.label} ${formatMetricValue('estimatedCost', row.estimatedCost)} ${formatPercent(
+                  row.estimatedCost / totalCost
+                )}`}
+              >
+                <span className={styles.costShareRankHeader}>
+                  <span className={styles.costShareRankIdentity}>
+                    <i
+                      className={styles.costShareRankSwatch}
+                      style={{
+                        background:
+                          chartTheme.categoryPalette[index % chartTheme.categoryPalette.length],
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span>{row.label}</span>
+                  </span>
+                  <span className={styles.costShareRankMeta}>
+                    <strong>{formatMetricValue('estimatedCost', row.estimatedCost)}</strong>
+                    <span>{formatPercent(row.estimatedCost / totalCost)}</span>
+                  </span>
+                </span>
+                <span className={styles.costShareRankTrack} aria-hidden="true">
+                  <span
+                    className={styles.costShareRankBar}
+                    style={
+                      {
+                        '--rank-color':
+                          chartTheme.categoryPalette[index % chartTheme.categoryPalette.length],
+                        '--rank-share': maxCost > 0 ? row.estimatedCost / maxCost : 0,
+                      } as CostShareRankStyle
+                    }
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className={styles.chartEmptyInline}>
+          <IconInbox size={24} />
+          <span>{formatMetricValue('estimatedCost', 0)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1998,6 +2075,8 @@ function EntityTrendChart({
   loading = false,
   loaded = false,
   error = '',
+  fillHeight = false,
+  granularity,
 }: {
   metric: UsageTrendMetricKey;
   series: UsageEntityTrendSeries[];
@@ -2005,10 +2084,14 @@ function EntityTrendChart({
   loading?: boolean;
   loaded?: boolean;
   error?: string;
+  fillHeight?: boolean;
+  granularity?: UsageAnalyticsResolvedGranularity;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const chartTheme = useUsageChartTheme();
   const hasHighlight = Boolean(highlightId && series.some((item) => item.id === highlightId));
+  // 超过 4 条线时图例多行，给图表更高的画布避免线区被压扁。
+  const hasExpandedLegend = series.length > 4;
   const option = useMemo<EntityTrendChartOption>(
     () => ({
       animationDuration: 260,
@@ -2036,6 +2119,18 @@ function EntityTrendChart({
         confine: true,
         formatter: (params: unknown) => {
           const items = Array.isArray(params) ? params : [params];
+          const index = (items[0] as { dataIndex?: number } | undefined)?.dataIndex;
+          const point = index === undefined ? undefined : series[0]?.points[index];
+          // tooltip 顶部标注桶时间：按日粒度只显示日期，小时粒度带时刻，统一走全局时区。
+          const title = point
+            ? formatInUtc8(
+                point.bucketMs,
+                granularity === 'day'
+                  ? { dateStyle: 'medium' }
+                  : { dateStyle: 'medium', timeStyle: 'short' },
+                i18n.language
+              )
+            : '';
           const rows = items
             .map((item) => {
               const entry = item as { marker?: string; seriesName?: string; data?: number };
@@ -2046,7 +2141,7 @@ function EntityTrendChart({
               );
             })
             .join('');
-          return tooltipHtml(chartTheme, rows);
+          return tooltipHtml(chartTheme, rows, escapeHtml(title));
         },
         padding: 0,
         trigger: 'axis',
@@ -2089,7 +2184,7 @@ function EntityTrendChart({
         };
       }),
     }),
-    [chartTheme, hasHighlight, highlightId, metric, series]
+    [chartTheme, granularity, hasHighlight, highlightId, i18n.language, metric, series]
   );
 
   if (loading && !loaded && series.length === 0) {
@@ -2122,12 +2217,12 @@ function EntityTrendChart({
   }
 
   return (
-    <div aria-busy={loading}>
+    <div aria-busy={loading} className={fillHeight ? styles.entityTrendFill : undefined}>
       {error ? <div role="alert">{error}</div> : null}
       <EChartsView
         option={option}
         className={styles.echartsCanvas}
-        style={{ height: 260 }}
+        style={{ height: fillHeight ? '100%' : hasExpandedLegend ? chartHeight : 260 }}
         ariaLabel={t('usage_analytics.entity_trend_title')}
       />
     </div>
@@ -2667,7 +2762,12 @@ function UsageAnalyticsPageInner() {
       : t('usage_analytics.api_key_rank_context_total', {
           total: usage.apiKeyRows.length,
         });
-  const visibleModelRows = showAllModels ? usage.modelRows : usage.modelRows.slice(0, rankRowLimit);
+  const visibleModelRows = showAllModels
+    ? usage.modelRows
+    : usage.modelRows.slice(0, USAGE_MODEL_DISPLAY_LIMIT);
+  // 成本占比卡片标注的是当前正在展示的数据区间：刷新/切换期间仍是旧数据，就标旧区间和旧档位。
+  const modelCostBounds = usage.previousBounds ?? usage.bounds;
+  const modelCostTimeRange = usage.previousTimeRange ?? usage.filters.timeRange;
   const visibleApiKeyRows = usage.apiKeyRows.slice(0, rankRowLimit);
   const selectedApiKeyHash = getSelectableApiKeyHash(usage.selectedApiKey?.apiKeyHash);
   const visibleCredentialRows = usage.credentialRows.slice(0, credentialRankRowLimit);
@@ -3295,7 +3395,11 @@ function UsageAnalyticsPageInner() {
               <div className={styles.trendEntityGrid}>
                 <div className={styles.trendEntityChart}>
                   <h3>{t('usage_analytics.model_compare_title')}</h3>
-                  <EntityTrendChart series={usage.modelTrendSeries} metric={usage.trendMetric} />
+                  <EntityTrendChart
+                    series={usage.modelTrendSeries}
+                    metric={usage.trendMetric}
+                    granularity={usage.resolvedGranularity}
+                  />
                 </div>
                 <div className={styles.trendEntityChart}>
                   <h3>{t('usage_analytics.api_key_compare_title')}</h3>
@@ -3317,7 +3421,7 @@ function UsageAnalyticsPageInner() {
             <section className={styles.tablePanel}>
               <div className={styles.panelHeader}>
                 <h2>{t('usage_analytics.model_rank_title')}</h2>
-                {usage.modelRows.length > rankRowLimit ? (
+                {usage.modelRows.length > USAGE_MODEL_DISPLAY_LIMIT ? (
                   <button
                     type="button"
                     className={styles.filterActionButton}
@@ -3337,7 +3441,7 @@ function UsageAnalyticsPageInner() {
               />
             </section>
             <section className={styles.dualChartGrid}>
-              <div className={styles.panel}>
+              <div className={`${styles.panel} ${styles.modelTrendPanel}`}>
                 <div className={`${styles.panelHeader} ${styles.trendEntityHeader}`}>
                   <div>
                     <h2>{t('usage_analytics.model_compare_title')}</h2>
@@ -3366,12 +3470,15 @@ function UsageAnalyticsPageInner() {
                   series={usage.modelTrendSeries}
                   metric={usage.trendMetric}
                   highlightId={usage.selectedModel?.id}
+                  granularity={usage.resolvedGranularity}
+                  fillHeight
                 />
               </div>
-              <div className={styles.panel}>
-                <h2>{t('usage_analytics.cost_share_title')}</h2>
-                <CostShareChart rows={usage.modelRows} />
-              </div>
+              <CostSharePanel
+                rows={usage.modelRows}
+                bounds={modelCostBounds}
+                timeRange={modelCostTimeRange}
+              />
             </section>
             {usage.selectedModel ? (
               <DetailPanel
