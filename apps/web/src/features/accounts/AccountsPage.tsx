@@ -312,6 +312,7 @@ import {
   AccountProviderTabs,
   AccountQuotaTab,
   AccountsBatchDeletePreview,
+  AccountStatusQuickFilters,
 } from '@/features/accounts/components';
 import {
   accountQuotaSnapshotApi,
@@ -8258,6 +8259,10 @@ export function AccountsPage() {
         value={providerFilter}
         onChange={setProviderFilter}
         resolvedTheme={resolvedTheme}
+      />
+      <AccountStatusQuickFilters
+        value={statusFilter}
+        onChange={(value) => setStatusFilter(value)}
       />
       <section className={styles.toolbar}>
         <div className={styles.searchField}>

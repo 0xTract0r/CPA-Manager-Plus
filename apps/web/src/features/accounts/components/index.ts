@@ -15,6 +15,7 @@ export { AccountsBatchDeletePreview } from './AccountsBatchDeletePreview';
 export { AccountMetricsGrid } from './AccountMetricsGrid';
 export { AccountLatestRequest } from './AccountLatestRequest';
 export { AccountProviderTabs } from './AccountProviderTabs';
+export { AccountStatusQuickFilters } from './AccountStatusQuickFilters';
 
 export { CopyableText } from './CopyableText';
 

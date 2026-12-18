@@ -6708,6 +6708,7 @@
     "provider_filter": "Platform filter",
     "provider_all": "All platforms",
     "status_filter": "Status filter",
+    "quick_filter_label": "Quick status filters",
     "operational_filter": "Operational status",
     "operational_all": "All operational states",
     "operational_reauth": "Reauthentication required",

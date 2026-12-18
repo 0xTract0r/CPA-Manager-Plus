@@ -6744,6 +6744,7 @@
     "provider_filter": "平台筛选",
     "provider_all": "全部平台",
     "status_filter": "状态筛选",
+    "quick_filter_label": "快捷状态筛选",
     "operational_filter": "运行状态",
     "operational_all": "全部运行状态",
     "operational_reauth": "需要重新认证",
