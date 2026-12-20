@@ -35,6 +35,7 @@ import {
   normalizeCredentialWeight,
 } from '@/utils/credentialWeight';
 import styles from '@/features/aiProviders/AiProvidersPage.module.scss';
+import { ProviderDrawerTabBar, ProviderDrawerTabPanel } from './ProviderDrawerTabs';
 
 interface GeminiEditDrawerProps {
   open: boolean;
@@ -122,6 +123,20 @@ export function GeminiEditDrawer({
     buildGeminiBaseline(buildEmptyForm())
   );
   const [loaded, setLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState<'config' | 'models'>('config');
+
+  // 每次打开抽屉回到「配置」分页，避免沿用上次关闭时停留的分页。
+  useEffect(() => {
+    if (open) setActiveTab('config');
+  }, [open]);
+
+  const tabItems = useMemo(
+    () => [
+      { id: 'config' as const, label: t('ai_providers.drawer_tab_config') },
+      { id: 'models' as const, label: t('ai_providers.drawer_tab_models') },
+    ],
+    [t]
+  );
 
   const [modelDiscoveryOpen, setModelDiscoveryOpen] = useState(false);
   const [modelDiscoveryFetching, setModelDiscoveryFetching] = useState(false);
@@ -543,6 +558,15 @@ export function GeminiEditDrawer({
         {invalidIndex && <div className="hint">{t('common.invalid_provider_index')}</div>}
         {!loading && !invalidIndex && (
           <>
+            <ProviderDrawerTabBar
+              items={tabItems}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+              ariaLabel={t('ai_providers.drawer_tabs_aria')}
+              idBase="gemini-drawer-tab"
+              disabled={disabled || saving}
+            />
+            <ProviderDrawerTabPanel active={activeTab === 'config'} labelledBy="gemini-drawer-tab-config">
             <Input
               label={t(
                 isInteractions
@@ -619,6 +643,8 @@ export function GeminiEditDrawer({
               disabled={disabled || saving}
               id={`${configSection}-cooling-policy`}
             />
+            </ProviderDrawerTabPanel>
+            <ProviderDrawerTabPanel active={activeTab === 'models'} labelledBy="gemini-drawer-tab-models">
 
             <div className={styles.modelConfigSection}>
               <div className={styles.modelConfigHeader}>
@@ -819,6 +845,7 @@ export function GeminiEditDrawer({
                 )}
               </div>
             </Modal>
+            </ProviderDrawerTabPanel>
           </>
         )}
       </div>

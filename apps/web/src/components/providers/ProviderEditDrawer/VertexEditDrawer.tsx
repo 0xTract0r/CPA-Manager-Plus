@@ -13,6 +13,7 @@ import { buildHeaderObject, headersToEntries, normalizeHeaderEntries } from '@/u
 import { areKeyValueEntriesEqual, areModelEntriesEqual, areStringArraysEqual } from '@/utils/compare';
 import { excludedModelsToText, parseExcludedModels } from '@/components/providers/utils';
 import { CoolingPolicySelect, CredentialWeightInput, type VertexFormState } from '@/components/providers';
+import { ProviderDrawerTabBar, ProviderDrawerTabPanel } from './ProviderDrawerTabs';
 import {
   getCredentialWeightComparisonValue,
   getCredentialWeightError,
@@ -86,6 +87,20 @@ export function VertexEditDrawer({ open, editIndex, disabled, onClose, onSaved }
   const [form, setForm] = useState<VertexFormState>(buildEmptyForm);
   const [baseline, setBaseline] = useState<VertexFormBaseline>(buildVertexBaseline(buildEmptyForm()));
   const [loaded, setLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState<'config' | 'models'>('config');
+
+  // 每次打开抽屉回到「配置」分页，避免沿用上次关闭时停留的分页。
+  useEffect(() => {
+    if (open) setActiveTab('config');
+  }, [open]);
+
+  const tabItems = useMemo(
+    () => [
+      { id: 'config' as const, label: t('ai_providers.drawer_tab_config') },
+      { id: 'models' as const, label: t('ai_providers.drawer_tab_models') },
+    ],
+    [t]
+  );
 
   const initialData = useMemo(() => {
     if (editIndex === null) return undefined;
@@ -254,53 +269,65 @@ export function VertexEditDrawer({ open, editIndex, disabled, onClose, onSaved }
         {invalidIndex && <div className="hint">{t('common.invalid_provider_index')}</div>}
         {!loading && !invalidIndex && (
           <>
-            <Input label={t('ai_providers.vertex_add_modal_key_label')} placeholder={t('ai_providers.vertex_add_modal_key_placeholder')}
-              value={form.apiKey} onChange={(e) => setForm((prev) => ({ ...prev, apiKey: e.target.value }))}
-              disabled={disabled || saving} required />
-            <Input label={t('ai_providers.vertex_add_modal_url_label')} placeholder={t('ai_providers.vertex_add_modal_url_placeholder')}
-              value={form.baseUrl ?? ''} onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
-              disabled={disabled || saving} required />
-            <Input label={t('ai_providers.prefix_label')} placeholder={t('ai_providers.prefix_placeholder')}
-              value={form.prefix ?? ''} onChange={(e) => setForm((prev) => ({ ...prev, prefix: e.target.value }))}
-              hint={t('ai_providers.prefix_hint')} disabled={disabled || saving} />
-            <CredentialWeightInput
-              value={form.weight}
-              onChange={(weight) => setForm((prev) => ({ ...prev, weight }))}
+            <ProviderDrawerTabBar
+              items={tabItems}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+              ariaLabel={t('ai_providers.drawer_tabs_aria')}
+              idBase="vertex-drawer-tab"
               disabled={disabled || saving}
             />
-            <Input label={t('ai_providers.vertex_add_modal_proxy_label')} placeholder={t('ai_providers.vertex_add_modal_proxy_placeholder')}
-              value={form.proxyUrl ?? ''} onChange={(e) => setForm((prev) => ({ ...prev, proxyUrl: e.target.value }))}
-              hint={t('ai_providers.model_discovery_proxy_version_hint')}
-              disabled={disabled || saving} />
-            <HeaderInputList entries={form.headers}
-              onChange={(entries) => setForm((prev) => ({ ...prev, headers: entries }))}
-              addLabel={t('common.custom_headers_add')} keyPlaceholder={t('common.custom_headers_key_placeholder')}
-              valuePlaceholder={t('common.custom_headers_value_placeholder')}
-              removeButtonTitle={t('common.delete')} removeButtonAriaLabel={t('common.delete')}
-              disabled={disabled || saving} />
-            <CoolingPolicySelect
-              value={form.disableCooling}
-              onChange={(value) => setForm((prev) => ({ ...prev, disableCooling: value }))}
-              disabled={disabled || saving}
-              id="vertex-drawer-cooling-policy"
-              legacyProviderSupported={false}
-            />
-            <div className="form-group">
-              <label>{t('ai_providers.vertex_models_label')}</label>
-              <ModelInputList entries={form.modelEntries}
-                onChange={(entries) => setForm((prev) => ({ ...prev, modelEntries: entries }))}
-                addLabel={t('ai_providers.vertex_models_add_btn')}
-                namePlaceholder={t('common.model_name_placeholder')} aliasPlaceholder={t('common.model_alias_placeholder')}
+            <ProviderDrawerTabPanel active={activeTab === 'config'} labelledBy="vertex-drawer-tab-config">
+              <Input label={t('ai_providers.vertex_add_modal_key_label')} placeholder={t('ai_providers.vertex_add_modal_key_placeholder')}
+                value={form.apiKey} onChange={(e) => setForm((prev) => ({ ...prev, apiKey: e.target.value }))}
+                disabled={disabled || saving} required />
+              <Input label={t('ai_providers.vertex_add_modal_url_label')} placeholder={t('ai_providers.vertex_add_modal_url_placeholder')}
+                value={form.baseUrl ?? ''} onChange={(e) => setForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                disabled={disabled || saving} required />
+              <Input label={t('ai_providers.prefix_label')} placeholder={t('ai_providers.prefix_placeholder')}
+                value={form.prefix ?? ''} onChange={(e) => setForm((prev) => ({ ...prev, prefix: e.target.value }))}
+                hint={t('ai_providers.prefix_hint')} disabled={disabled || saving} />
+              <CredentialWeightInput
+                value={form.weight}
+                onChange={(weight) => setForm((prev) => ({ ...prev, weight }))}
+                disabled={disabled || saving}
+              />
+              <Input label={t('ai_providers.vertex_add_modal_proxy_label')} placeholder={t('ai_providers.vertex_add_modal_proxy_placeholder')}
+                value={form.proxyUrl ?? ''} onChange={(e) => setForm((prev) => ({ ...prev, proxyUrl: e.target.value }))}
+                hint={t('ai_providers.model_discovery_proxy_version_hint')}
+                disabled={disabled || saving} />
+              <HeaderInputList entries={form.headers}
+                onChange={(entries) => setForm((prev) => ({ ...prev, headers: entries }))}
+                addLabel={t('common.custom_headers_add')} keyPlaceholder={t('common.custom_headers_key_placeholder')}
+                valuePlaceholder={t('common.custom_headers_value_placeholder')}
                 removeButtonTitle={t('common.delete')} removeButtonAriaLabel={t('common.delete')}
                 disabled={disabled || saving} />
-            </div>
-            <div className="form-group">
-              <label>{t('ai_providers.excluded_models_label')}</label>
-              <textarea className="input" placeholder={t('ai_providers.excluded_models_placeholder')}
-                value={form.excludedText} onChange={(e) => setForm((prev) => ({ ...prev, excludedText: e.target.value }))}
-                rows={4} disabled={disabled || saving} />
-              <div className="hint">{t('ai_providers.excluded_models_hint')}</div>
-            </div>
+              <CoolingPolicySelect
+                value={form.disableCooling}
+                onChange={(value) => setForm((prev) => ({ ...prev, disableCooling: value }))}
+                disabled={disabled || saving}
+                id="vertex-drawer-cooling-policy"
+                legacyProviderSupported={false}
+              />
+            </ProviderDrawerTabPanel>
+            <ProviderDrawerTabPanel active={activeTab === 'models'} labelledBy="vertex-drawer-tab-models">
+              <div className="form-group">
+                <label>{t('ai_providers.vertex_models_label')}</label>
+                <ModelInputList entries={form.modelEntries}
+                  onChange={(entries) => setForm((prev) => ({ ...prev, modelEntries: entries }))}
+                  addLabel={t('ai_providers.vertex_models_add_btn')}
+                  namePlaceholder={t('common.model_name_placeholder')} aliasPlaceholder={t('common.model_alias_placeholder')}
+                  removeButtonTitle={t('common.delete')} removeButtonAriaLabel={t('common.delete')}
+                  disabled={disabled || saving} />
+              </div>
+              <div className="form-group">
+                <label>{t('ai_providers.excluded_models_label')}</label>
+                <textarea className="input" placeholder={t('ai_providers.excluded_models_placeholder')}
+                  value={form.excludedText} onChange={(e) => setForm((prev) => ({ ...prev, excludedText: e.target.value }))}
+                  rows={4} disabled={disabled || saving} />
+                <div className="hint">{t('ai_providers.excluded_models_hint')}</div>
+              </div>
+            </ProviderDrawerTabPanel>
           </>
         )}
       </div>

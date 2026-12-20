@@ -13,6 +13,7 @@ import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox';
 import { OpenAIKeyTestStatusIndicator } from '@/components/providers';
 import { ensureProxiesReachableForSave } from '@/utils/proxyPreflight';
 import { CoolingPolicySelect } from '@/components/providers/CoolingPolicySelect';
+import { ProviderDrawerTabBar, ProviderDrawerTabPanel } from './ProviderDrawerTabs';
 import { apiCallApi, getApiCallErrorDetails, modelsApi, providersApi } from '@/services/api';
 import { useConfigStore, useNotificationStore } from '@/stores';
 import {
@@ -197,6 +198,7 @@ export function OpenAIEditDrawer({
     buildOpenAIBaseline(buildEmptyForm())
   );
   const [loaded, setLoaded] = useState(false);
+  const [activeTab, setActiveTab] = useState<'config' | 'models'>('config');
   const [isTestingKeys, setIsTestingKeys] = useState(false);
   const [testModel, setTestModel] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -212,6 +214,19 @@ export function OpenAIEditDrawer({
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [modelDiscoverySearch, setModelDiscoverySearch] = useState('');
   const [modelDiscoverySelected, setModelDiscoverySelected] = useState<Set<string>>(new Set());
+
+  // 每次打开抽屉回到「配置」分页，避免沿用上次关闭时停留的分页。
+  useEffect(() => {
+    if (open) setActiveTab('config');
+  }, [open]);
+
+  const tabItems = useMemo(
+    () => [
+      { id: 'config' as const, label: t('ai_providers.drawer_tab_config') },
+      { id: 'models' as const, label: t('ai_providers.drawer_tab_models') },
+    ],
+    [t]
+  );
 
   const initialData = useMemo(() => {
     if (editIndex === null) return undefined;
@@ -962,6 +977,15 @@ export function OpenAIEditDrawer({
         )}
         {!loading && !invalidIndex && (
           <>
+            <ProviderDrawerTabBar
+              items={tabItems}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+              ariaLabel={t('ai_providers.drawer_tabs_aria')}
+              idBase="openai-drawer-tab"
+              disabled={saving || disabled || isTestingKeys}
+            />
+            <ProviderDrawerTabPanel active={activeTab === 'config'} labelledBy="openai-drawer-tab-config">
             <Input
               label={t('ai_providers.openai_add_modal_name_label')}
               value={form.name}
@@ -1026,7 +1050,9 @@ export function OpenAIEditDrawer({
               </div>
               {renderKeyEntries()}
             </div>
+            </ProviderDrawerTabPanel>
 
+            <ProviderDrawerTabPanel active={activeTab === 'models'} labelledBy="openai-drawer-tab-models">
             <div className={styles.modelConfigSection}>
               <div className={styles.modelConfigHeader}>
                 <label className={styles.modelConfigTitle}>
@@ -1296,6 +1322,7 @@ export function OpenAIEditDrawer({
                 )}
               </div>
             </Modal>
+            </ProviderDrawerTabPanel>
           </>
         )}
       </div>

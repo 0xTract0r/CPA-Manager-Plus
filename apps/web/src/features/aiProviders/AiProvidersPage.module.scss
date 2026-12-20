@@ -469,6 +469,29 @@
   }
 }
 
+// 供应商编辑抽屉的分页条：复刻上游 v2 ProviderWorkspaceDrawer 顶部吸顶的分页 UX。
+// 吸顶时用负外边距出血到抽屉正文边缘（正文内边距为 $spacing-md $spacing-lg）。
+.drawerTabBar {
+  position: sticky;
+  top: -$spacing-md;
+  z-index: 2;
+  margin: -$spacing-md (-$spacing-lg) $spacing-xs;
+  padding: $spacing-md $spacing-lg $spacing-sm;
+  background: var(--bg-primary);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 55%, transparent);
+
+  @include mobile {
+    top: -$spacing-md;
+  }
+}
+
+// 单个分页面板：与原单页表单一致地纵向堆叠字段。未激活页由内联 display:none 隐藏。
+.drawerTabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+}
+
 .sectionHint {
   margin: 0;
   font-size: 13px;
@@ -770,6 +793,9 @@
   text-transform: none;
   align-items: center;
   text-align: center;
+  // 采上游响应式修复：表头随正文一同横向滚动（.keyTableShell overflow-x:auto），
+  // 禁止表头短标签在固定窄列内折行，与正文单元格不折行保持一致。
+  white-space: nowrap;
 }
 
 // 数据行

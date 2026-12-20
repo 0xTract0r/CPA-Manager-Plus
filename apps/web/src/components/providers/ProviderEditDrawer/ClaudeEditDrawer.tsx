@@ -48,6 +48,7 @@ import {
   normalizeCredentialWeight,
 } from '@/utils/credentialWeight';
 import { modelDisplayLabel, type ModelInfo } from '@/utils/models';
+import { ProviderDrawerTabBar, ProviderDrawerTabPanel } from './ProviderDrawerTabs';
 import styles from '@/features/aiProviders/AiProvidersPage.module.scss';
 
 interface ClaudeEditDrawerProps {
@@ -171,6 +172,21 @@ export function ClaudeEditDrawer({
   const [modelDiscoverySearch, setModelDiscoverySearch] = useState('');
   const [modelDiscoverySelected, setModelDiscoverySelected] = useState<Set<string>>(new Set());
   const lastCloakConfigRef = useRef<typeof form.cloak>(null);
+  const [activeTab, setActiveTab] = useState<'config' | 'connectivity' | 'models'>('config');
+
+  // 每次打开抽屉回到「配置」分页，避免沿用上次关闭时停留的分页。
+  useEffect(() => {
+    if (open) setActiveTab('config');
+  }, [open]);
+
+  const tabItems = useMemo(
+    () => [
+      { id: 'config' as const, label: t('ai_providers.drawer_tab_config') },
+      { id: 'connectivity' as const, label: t('ai_providers.drawer_tab_connectivity') },
+      { id: 'models' as const, label: t('ai_providers.drawer_tab_models') },
+    ],
+    [t]
+  );
 
   const initialData = useMemo(() => {
     if (editIndex === null) return undefined;
@@ -711,6 +727,15 @@ export function ClaudeEditDrawer({
         )}
         {!loading && !invalidIndex && (
           <>
+            <ProviderDrawerTabBar
+              items={tabItems}
+              activeTab={activeTab}
+              onChange={setActiveTab}
+              ariaLabel={t('ai_providers.drawer_tabs_aria')}
+              idBase="claude-drawer-tab"
+              disabled={disabled || saving || isTesting}
+            />
+            <ProviderDrawerTabPanel active={activeTab === 'config'} labelledBy="claude-drawer-tab-config">
             <Input
               label={t('ai_providers.claude_add_modal_key_label')}
               value={form.apiKey}
@@ -790,8 +815,13 @@ export function ClaudeEditDrawer({
               removeButtonAriaLabel={t('common.delete')}
               disabled={saving || disabled || isTesting}
             />
+            </ProviderDrawerTabPanel>
 
-            <div className={styles.modelConfigSection}>
+            <div
+              className={styles.modelConfigSection}
+              style={activeTab === 'config' ? { display: 'none' } : undefined}
+            >
+              <ProviderDrawerTabPanel active={activeTab === 'models'} labelledBy="claude-drawer-tab-models">
               <div className={styles.modelConfigHeader}>
                 <label className={styles.modelConfigTitle}>
                   {t('ai_providers.claude_models_label')}
@@ -837,7 +867,9 @@ export function ClaudeEditDrawer({
                 showForceMapping
                 forceMappingLabel={t('ai_providers.force_mapping_label')}
               />
+              </ProviderDrawerTabPanel>
 
+              <ProviderDrawerTabPanel active={activeTab === 'connectivity'} labelledBy="claude-drawer-tab-connectivity">
               <div className={styles.modelTestPanel}>
                 <div className={styles.modelTestMeta}>
                   <label className={styles.modelTestLabel}>
@@ -894,8 +926,10 @@ export function ClaudeEditDrawer({
                   {testMessage}
                 </div>
               )}
+              </ProviderDrawerTabPanel>
             </div>
 
+            <ProviderDrawerTabPanel active={activeTab === 'config'} labelledBy="claude-drawer-tab-config">
             <div className="form-group">
               <label>{t('ai_providers.excluded_models_label')}</label>
               <textarea
@@ -908,7 +942,9 @@ export function ClaudeEditDrawer({
               />
               <div className="hint">{t('ai_providers.excluded_models_hint')}</div>
             </div>
+            </ProviderDrawerTabPanel>
 
+            <ProviderDrawerTabPanel active={activeTab === 'models'} labelledBy="claude-drawer-tab-models">
             <Modal
               open={modelDiscoveryOpen}
               title={t('ai_providers.claude_models_fetch_title')}
@@ -1073,7 +1109,9 @@ export function ClaudeEditDrawer({
                 )}
               </div>
             </Modal>
+            </ProviderDrawerTabPanel>
 
+            <ProviderDrawerTabPanel active={activeTab === 'config'} labelledBy="claude-drawer-tab-config">
             <div className={styles.modelConfigSection}>
               <div className={styles.modelConfigHeader}>
                 <label className={styles.modelConfigTitle}>
@@ -1171,6 +1209,7 @@ export function ClaudeEditDrawer({
                 </>
               ) : null}
             </div>
+            </ProviderDrawerTabPanel>
           </>
         )}
       </div>
