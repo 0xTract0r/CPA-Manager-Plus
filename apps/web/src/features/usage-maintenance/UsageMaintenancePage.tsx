@@ -30,7 +30,7 @@ import {
   type UsageMaintenanceNavigation,
 } from './usageMaintenanceNavigation';
 import { Button } from '@/components/ui/Button';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { SplashScreen } from '@/components/common/SplashScreen';
 import {
   getUsageServiceErrorCode,
   usageServiceApi,
@@ -1675,7 +1675,7 @@ export function UsageMaintenancePage() {
         working={currentRunWorking}
       />
     ) : selectedArchiveLoading ? (
-      <LoadingSpinner />
+      <SplashScreen variant="content" />
     ) : (
       <div className={styles.error} role="alert">
         {error ??
@@ -1692,7 +1692,7 @@ export function UsageMaintenancePage() {
       </div>
     );
 
-  if (availability.checking || (loading && !maintenance)) return <LoadingSpinner />;
+  if (availability.checking || (loading && !maintenance)) return <SplashScreen variant="content" />;
   if (unsupported)
     return (
       <div className={styles.page}>

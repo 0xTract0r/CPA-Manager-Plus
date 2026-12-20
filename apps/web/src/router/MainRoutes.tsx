@@ -40,7 +40,7 @@ import { PluginResourcePage } from '@/pages/PluginResourcePage';
 import { PluginsPage } from '@/pages/PluginsPage';
 import { SystemPage } from '@/pages/SystemPage';
 import { ManagerUpdatePage } from '@/pages/ManagerUpdatePage';
-import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+import { SplashScreen } from '@/components/common/SplashScreen';
 import { canReadRequestMonitoringHistory, usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
 import { ensureRouteBasePathname, isDemoMode } from '@/features/demo/demoMode';
 import { useAuthStore, useConfigStore } from '@/stores';
@@ -96,7 +96,7 @@ function FeatureGate({
           : availability.serverCodexInspectionAvailable;
 
   if (availability.checking) {
-    return fallback ?? <LoadingSpinner />;
+    return fallback ?? <SplashScreen variant="content" />;
   }
 
   if (!enabled) {
@@ -110,7 +110,7 @@ function UsageMaintenanceGate({ children }: { children: ReactElement }) {
   const availability = usePanelFeatureAvailability();
 
   if (availability.checking) {
-    return <LoadingSpinner />;
+    return <SplashScreen variant="content" />;
   }
 
   if (availability.panelHostMode !== 'manager_embedded') {
@@ -137,7 +137,7 @@ function LogsGate({ children }: { children: ReactElement }) {
   }, [config, fetchConfig]);
 
   if (!config && !failed) {
-    return <LoadingSpinner />;
+    return <SplashScreen variant="content" />;
   }
 
   return children;
