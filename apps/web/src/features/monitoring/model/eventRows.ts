@@ -225,8 +225,11 @@ export const buildEventRows = (
         headerErrorCode,
         headerTraceId,
         requestId: requestId || undefined,
+        sessionId: readString(detail.session_id) || undefined,
+        conversationTitle: readString(detail.conversation_title) || undefined,
         taskKey,
         searchText: buildSearchText(
+          detail.conversation_title,
           detail.__modelName,
           sourceLabel,
           authMeta?.account,

@@ -640,7 +640,7 @@ export interface DashboardSummaryParams {
 }
 
 export interface MonitoringAnalyticsFilters {
- unresolved_models?: string[];
+  unresolved_models?: string[];
   resolved_models?: string[];
   request_ids?: string[];
   models?: string[];
@@ -719,6 +719,8 @@ export interface MonitoringAnalyticsRequest {
 }
 
 export interface MonitoringAnalyticsSummary {
+  cache_hit_tokens?: number;
+  cache_input_tokens?: number;
   total_calls: number;
   success_calls: number;
   failure_calls: number;
@@ -1226,6 +1228,8 @@ export interface MonitoringAnalyticsRecentFailure {
 }
 
 export interface MonitoringAnalyticsEventRow {
+  session_id?: string;
+  conversation_title?: string;
   telemetry?: RequestTelemetry;
   request_id?: string;
   event_hash: string;

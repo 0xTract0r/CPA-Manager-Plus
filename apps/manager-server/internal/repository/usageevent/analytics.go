@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/repository/setting"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/usage"
 )
 
@@ -27,6 +28,13 @@ var (
 	compatCachedSplit  = "(coalesce(cache_read_tokens, 0) + coalesce(cache_creation_tokens, 0))"
 	compatCachedLegacy = "max(coalesce(cached_tokens, 0), coalesce(cache_tokens, 0))"
 	compatCachedExpr   = "(case when " + compatCachedSplit + " > 0 then " + compatCachedSplit + " else " + compatCachedLegacy + " end)"
+
+	// 监控命中率按事件区分输入口径。写入不是命中，仅在无拆分数据时回退旧缓存字段。
+	cacheWriteExpr = "max(0, coalesce(cache_creation_tokens, 0))"
+	cacheHitExpr   = "(case when cache_read_tokens > 0 or cache_creation_tokens > 0 then max(0, coalesce(cache_read_tokens, 0)) else max(0, " + compatCachedLegacy + ") end)"
+	// 仅检查最后一级模型名，避免把 anthropic/gpt-* 的渠道前缀当成模型。
+	modelSlugExpr  = `lower(case when instr(model, '/') = 0 then trim(model) else json_extract(replace(json_array(trim(model)), '/', '","'), '$[#-1]') end)`
+	cacheInputExpr = "(" + cacheWriteExpr + " + case when " + modelSlugExpr + " like 'claude%' or " + modelSlugExpr + " like 'anthropic%' then max(0, coalesce(input_tokens, 0)) + " + cacheHitExpr + " else max(0, coalesce(input_tokens, 0), " + cacheHitExpr + ") end)"
 
 	compatCachedSplitF  = "(coalesce(f.cache_read_tokens, 0) + coalesce(f.cache_creation_tokens, 0))"
 	compatCachedLegacyF = "max(coalesce(f.cached_tokens, 0), coalesce(f.cache_tokens, 0))"
@@ -55,6 +63,7 @@ type AnalyticsFilter struct {
 	SearchAPIKeyHash string
 	// SearchAuthIndices 只扩展 SearchQuery 的 OR 分支；AuthIndices 仍是独立的范围筛选。
 	SearchAuthIndices []string
+	SearchSessionIDs  []string
 	Models            []string
 	Providers         []string
 	Accounts          []string
@@ -348,6 +357,8 @@ type TaskBucket struct {
 }
 
 type EventPageItem struct {
+	SessionID              string
+	ConversationTitle      string
 	Telemetry              *usage.Telemetry
 	ID                     int64
 	RequestID              string
@@ -430,6 +441,8 @@ func (r *repository) AggregateWithFilter(ctx context.Context, filter AnalyticsFi
 	coalesce(sum(output_tokens), 0),
 	coalesce(sum(reasoning_tokens), 0),
 	coalesce(sum(`+compatCachedExpr+`), 0),
+	coalesce(sum(`+cacheHitExpr+`), 0),
+	coalesce(sum(`+cacheInputExpr+`), 0),
 	coalesce(sum(cache_read_tokens), 0),
 	coalesce(sum(cache_creation_tokens), 0),
 	coalesce(sum(total_tokens), 0),
@@ -447,6 +460,8 @@ from usage_events `+where, args...)
 		&agg.OutputTokens,
 		&agg.ReasoningTokens,
 		&agg.CachedTokens,
+		&agg.CacheHitTokens,
+		&agg.CacheInputTokens,
 		&agg.CacheReadTokens,
 		&agg.CacheCreationTokens,
 		&agg.TotalTokens,
@@ -674,6 +689,21 @@ order by timestamp_ms`, columns, where)
 			}
 		}
 		if summary {
+			// 与 cacheHitExpr、cacheInputExpr 对齐。先按单条归一化，避免混合模型与旧缓存字段重复计入。
+			hit := max(int64(0), cacheReadTokens)
+			if cacheReadTokens <= 0 && cacheCreationTokens <= 0 {
+				hit = max(int64(0), cachedTokens)
+			}
+			input := max(int64(0), inputTokens)
+			slug := strings.TrimSpace(model)
+			slug = strings.ToLower(slug[strings.LastIndexByte(slug, '/')+1:])
+			if strings.HasPrefix(slug, "claude") || strings.HasPrefix(slug, "anthropic") {
+				input += hit
+			} else {
+				input = max(input, hit)
+			}
+			part.Totals.CacheHitTokens += hit
+			part.Totals.CacheInputTokens += input + max(int64(0), cacheCreationTokens)
 			part.latency.add(latency)
 			part.ttft.add(ttft)
 			day := bucketMS
@@ -2013,7 +2043,7 @@ func (r *repository) EventsPageWithFilter(ctx context.Context, filter AnalyticsF
 	coalesce(header_quota_plan_type, ''),
 	coalesce(header_error_kind, ''),
 	coalesce(header_error_code, ''),
-	coalesce(header_trace_id, ''), coalesce(telemetry_json, '')
+	coalesce(header_trace_id, ''), coalesce(telemetry_json, ''), coalesce(raw_json, '')
 from usage_events `+where+`
 order by timestamp_ms desc, id desc
 limit ?`, args...)
@@ -2026,7 +2056,7 @@ limit ?`, args...)
 	for rows.Next() {
 		var item EventPageItem
 		var failed int
-		var responseMetadataJSON, telemetryJSON string
+		var responseMetadataJSON, telemetryJSON, rawJSON string
 		if err := rows.Scan(
 			&item.ID,
 			&item.RequestID,
@@ -2070,9 +2100,11 @@ limit ?`, args...)
 			&item.HeaderErrorCode,
 			&item.HeaderTraceID,
 			&telemetryJSON,
+			&rawJSON,
 		); err != nil {
 			return EventsPage{}, err
 		}
+		item.SessionID = usage.SessionIDFromRawJSON(rawJSON)
 		item.Telemetry = usage.TelemetryFromJSON(telemetryJSON)
 		item.Failed = failed != 0
 		item.ResponseMetadata = usage.ResponseHeaderMetadataFromJSON(responseMetadataJSON)
@@ -2082,6 +2114,42 @@ limit ?`, args...)
 		return EventsPage{}, err
 	}
 
+	// Release the result set before looking up titles (also works with one DB connection).
+	if err := rows.Close(); err != nil {
+		return EventsPage{}, err
+	}
+	keys := make([]any, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		if item.SessionID != "" && !seen[item.SessionID] {
+			keys = append(keys, setting.ConversationTitlePrefix+item.SessionID)
+			seen[item.SessionID] = true
+		}
+	}
+	if len(keys) > 0 {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",")
+		titleRows, err := r.db.QueryContext(ctx, "select key, value from settings where key in ("+placeholders+")", keys...)
+		if err != nil {
+			return EventsPage{}, err
+		}
+		titles := map[string]string{}
+		for titleRows.Next() {
+			var key, title string
+			if err := titleRows.Scan(&key, &title); err != nil {
+				titleRows.Close()
+				return EventsPage{}, err
+			}
+			titles[strings.TrimPrefix(key, setting.ConversationTitlePrefix)] = title
+		}
+		err = titleRows.Err()
+		titleRows.Close()
+		if err != nil {
+			return EventsPage{}, err
+		}
+		for i := range items {
+			items[i].ConversationTitle = titles[items[i].SessionID]
+		}
+	}
 	hasMore := len(items) > limit
 	if hasMore {
 		items = items[:limit]
@@ -2281,6 +2349,14 @@ func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 			searchConditions = append(searchConditions, "lower(coalesce(api_key_hash, '')) = ?")
 			args = append(args, hash)
 		}
+		if len(filter.SearchSessionIDs) > 0 {
+			// 标题只匹配已同步会话。兼容两种历史结构，坏 JSON 不得中断整页查询。
+			ids, _ := json.Marshal(filter.SearchSessionIDs)
+			searchConditions = append(searchConditions, `case when json_valid(raw_json) then
+				coalesce(nullif(trim(json_extract(raw_json,'$.session_id')), ''), trim(json_extract(raw_json,'$.detail.session_id')))
+				end in (select value from json_each(?))`)
+			args = append(args, string(ids))
+		}
 		searchAuthIndices := normalizeFilterValues(filter.SearchAuthIndices)
 		if len(searchAuthIndices) > 0 {
 			placeholders := strings.TrimRight(strings.Repeat("?,", len(searchAuthIndices)), ",")
@@ -2331,6 +2407,7 @@ func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 		conditions = append(conditions, "latency_ms >= ?")
 		args = append(args, filter.MinLatencyMS)
 	}
+	// 兼容旧筛选：cache_status 按是否有缓存活动（含创建），与命中率分开。
 	cacheHitCondition := strings.Join([]string{
 		"(coalesce(cached_tokens, 0) > 0",
 		"or coalesce(cache_tokens, 0) > 0",
@@ -2349,21 +2426,8 @@ func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 	}
 
 	if filter.MaxCacheHitRate != nil {
-		// 与前端 usageAnalyticsModel.ts:computeCacheHitRate 逐字对齐:
-		//   命中 tokens = cache_read_tokens>0 ? cache_read_tokens : cachedTokens
-		//   Anthropic 系(model slug 以 claude/anthropic 开头): 分母 = input + cache_read + cache_creation
-		//   其余(OpenAI 系等): 分母 = max(input, 命中 tokens) + cache_creation
-		// cachedTokens 用与 EventsPageWithFilter 同源的 compatCachedExpr(events 行的
-		// CachedTokens 字段就是这个表达式的值,即 cache_read_tokens+cache_creation_tokens),
-		// 而非原始 cached_tokens/cache_tokens 列,避免筛选条件与实际展示给用户、驱动前端
-		// 本地过滤的数值出现口径分裂。
-		hitTokensExpr := "(case when coalesce(cache_read_tokens, 0) > 0 then cache_read_tokens else (" + compatCachedExpr + ") end)"
-		anthropicExpr := "(lower(model) like 'claude%' or lower(model) like '%/claude%' or lower(model) like 'anthropic%' or lower(model) like '%/anthropic%')"
-		denomExpr := "(case when " + anthropicExpr + " then input_tokens + coalesce(cache_read_tokens, 0) + coalesce(cache_creation_tokens, 0)" +
-			" else (case when input_tokens > " + hitTokensExpr + " then input_tokens else " + hitTokensExpr + " end) + coalesce(cache_creation_tokens, 0) end)"
-		// 整数列相除必须 *1.0 强制浮点除法;分母<=0 的行(命中率不可计算)直接排除,
-		// 对齐前端 rate === null 时该行被判定为"看不出命中率"而非"命中率为 0" 的隐藏语义。
-		conditions = append(conditions, "("+denomExpr+" > 0 and ("+hitTokensExpr+" * 1.0 / "+denomExpr+") < ?)")
+		// SQLite 对零分母返回 NULL，无法计算的请求不参与低命中筛选。
+		conditions = append(conditions, "("+cacheHitExpr+" * 1.0 / nullif("+cacheInputExpr+", 0)) < ?")
 		args = append(args, *filter.MaxCacheHitRate)
 	}
 

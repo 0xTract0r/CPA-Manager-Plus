@@ -59,10 +59,11 @@ type preview struct {
 	manifest manifest
 }
 
-// 只接受脱敏账号元数据；未知字段（包括令牌、邮箱）直接拒绝。
+// 只接受账号展示元数据；用户授权的本机私密快照可含邮箱，令牌等未知字段仍拒绝。
 type snapshotAccounts struct {
 	Files []struct {
 		Name            string `json:"name"`
+		Email           string `json:"email,omitempty"`
 		AuthIndex       string `json:"auth_index"`
 		Note            string `json:"note"`
 		Provider        string `json:"provider"`
@@ -77,6 +78,7 @@ type snapshotAccounts struct {
 func main() {
 	input := flag.String("snapshot", "", "脱敏快照目录（manifest.json、events.jsonl、auth-files.json）")
 	panel := flag.String("panel", "", "正式 production dist/index.html；不改写 HTML")
+	allowTitleSync := flag.Bool("allow-title-sync", false, "允许同步标题到隔离预览数据库，不修改生产数据")
 	listen := flag.String("listen", "127.0.0.1:19527", "仅 loopback IP 的监听地址")
 	flag.Parse()
 	if err := validateListen(*listen); err != nil {
@@ -93,7 +95,19 @@ func main() {
 		log.Fatal(err)
 	}
 	defer p.close()
-	server := &http.Server{Addr: *listen, Handler: p.handler, ReadHeaderTimeout: 5 * time.Second}
+	handler := p.handler
+	if *allowTitleSync {
+		// 标题同步只改隔离临时数据库，其他预览写操作仍被只读包装拒绝。
+		titleHandler := httpapi.New(config.Config{AdminKey: localAdminKey}, p.db, nil).Handler()
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/usage-service/conversation-titles" {
+				titleHandler.ServeHTTP(w, r)
+				return
+			}
+			p.handler.ServeHTTP(w, r)
+		})
+	}
+	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

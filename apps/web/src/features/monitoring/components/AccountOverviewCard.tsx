@@ -23,6 +23,7 @@ import type {
   MonitoringAccountModelSpendRow,
   MonitoringAccountRow,
 } from '@/features/monitoring/hooks/useMonitoringData';
+import { useAccountPrivacyStore } from '@/stores/useAccountPrivacyStore';
 import { formatDateTimeUtc8 } from '@/utils/datetime';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import type { StatusBarData } from '@/utils/recentRequests';
@@ -92,7 +93,7 @@ export function AccountSummaryPrimary({
   showSecondary?: boolean;
 }) {
   const accountDisplay = resolveAccountDisplayText(row, accountDisplayMode);
-  const secondaryText = buildAccountSecondaryText(row);
+  const secondaryText = accountDisplayMode === 'masked' ? '' : buildAccountSecondaryText(row);
   const accountSecondaryText = accountDisplay.secondary || secondaryText;
 
   return (
@@ -139,6 +140,9 @@ function AccountQuotaPanel({
   t: TFunction;
   onRefreshQuota: () => void;
 }) {
+  // 额度详情由卡片和表格共用，跟随全局脱敏，避免认证文件名/备注旁路泄漏。
+  const maskIdentity = useAccountPrivacyStore((state) => state.maskEmails);
+  const privateText = (value: string) => maskIdentity ? '******' : value;
   const quotaEntries = quotaState?.entries ?? [];
   const quotaLoading = quotaState?.status === 'loading';
   const lastQuotaSyncMs =
@@ -279,7 +283,7 @@ function AccountQuotaPanel({
       {!quotaLoading && quotaState?.status === 'error' && quotaEntries.length === 0
         ? renderStateMessage(
             t('monitoring.account_quota_load_failed', {
-              message: quotaState.error || t('common.unknown_error'),
+              message: privateText(quotaState.error || t('common.unknown_error')),
             }),
             undefined,
             true
@@ -303,7 +307,7 @@ function AccountQuotaPanel({
       {singleQuotaEntry ? (
         singleQuotaEntry.error ? (
           renderStateMessage(
-            t('monitoring.account_quota_load_failed', { message: singleQuotaEntry.error }),
+            t('monitoring.account_quota_load_failed', { message: privateText(singleQuotaEntry.error) }),
             undefined,
             true
           )
@@ -318,19 +322,19 @@ function AccountQuotaPanel({
       ) : quotaEntries.length > 0 ? (
         <div className={styles.quotaEntryGrid}>
           {quotaEntries.map((entry) => {
-            const entryMetaText = `${entry.providerLabel} · ${entry.fileName}`;
+            const entryMetaText = `${entry.providerLabel} · ${privateText(entry.fileName)}`;
             return (
               <div key={entry.key} className={styles.quotaEntryCard}>
                 <div className={styles.quotaEntryHeader}>
                   <div className={styles.quotaEntryMain}>
-                    <strong>{entry.authLabel}</strong>
+                    <strong>{privateText(entry.authLabel)}</strong>
                     <small>{entryMetaText}</small>
                   </div>
                 </div>
 
                 {entry.error
                   ? renderStateMessage(
-                      t('monitoring.account_quota_load_failed', { message: entry.error }),
+                      t('monitoring.account_quota_load_failed', { message: privateText(entry.error) }),
                       undefined,
                       true
                     )
@@ -855,7 +859,7 @@ export function AccountOverviewCard({
   const cardMetrics = sortAccountOverviewCardMetrics(summaryMetrics);
   const statusTone = getAccountStatusTone(authState);
   const accountDisplay = resolveAccountDisplayText(row, accountDisplayMode);
-  const secondaryText = accountDisplay.secondary || buildAccountSecondaryText(row);
+  const secondaryText = accountDisplayMode === 'masked' ? '' : accountDisplay.secondary || buildAccountSecondaryText(row);
   const latestRequestText = formatDateTimeUtc8(row.lastSeenAt, locale, '', false);
   const latestRequestLabel = shortLabel(
     t,

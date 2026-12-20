@@ -1,12 +1,14 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useState,
   type ComponentType,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import type { TFunction } from 'i18next';
+import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import {
@@ -17,11 +19,48 @@ import {
   IconDatabaseZap,
   IconDollarSign,
   IconInbox,
+  IconSearch,
   IconX,
   type IconProps,
 } from '@/components/ui/icons';
 import type { MonitoringStatusTone } from '@/features/monitoring/hooks/useMonitoringData';
 import styles from '../MonitoringCenterPage.module.scss';
+
+// 两处搜索框共享同一个筛选值。脱敏时，失焦的控件不挂载原文，编辑中也不显示明文。
+export function MonitoringSearchInput({
+  masked,
+  value,
+  onChange,
+  placeholder,
+  className,
+}: {
+  masked: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  className: string;
+}) {
+  const [editor, setEditor] = useState<HTMLInputElement | null>(null);
+  // 从固定长度的掩码切换到实际编辑值后重新选中，避免替换搜索词时残留旧内容。
+  useLayoutEffect(() => {
+    if (masked) editor?.select();
+  }, [masked, editor]);
+  return (
+    <Input
+      type={masked ? 'password' : 'text'}
+      autoComplete="off"
+      spellCheck={false}
+      value={masked && !editor && value ? '******' : value}
+      onFocus={(event) => setEditor(event.currentTarget)}
+      onBlur={() => setEditor(null)}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      className={className}
+      rightElement={<IconSearch size={16} />}
+      aria-label={placeholder}
+    />
+  );
+}
 
 export type SummaryCardIcon =
   | 'calls'
@@ -104,6 +143,36 @@ const summaryAccentClassMap: Record<SummaryCardAccent, string> = {
   teal: styles.summaryAccentTeal,
 };
 
+export function SummaryValue({
+  label,
+  value,
+  valueTitle,
+  tone,
+  extra,
+}: Pick<SummaryCardProps, 'label' | 'value' | 'valueTitle' | 'tone'> & { extra?: string }) {
+  const tooltipId = useId();
+  const tooltipValue = valueTitle ?? value;
+  const hasValueTooltip = tooltipValue !== value || Boolean(extra);
+  return (
+    <span className={styles.summaryValueWrap}>
+      <strong
+        className={`${styles.summaryValue} ${tone ? styles[`tone${tone}`] : ''}`}
+        tabIndex={hasValueTooltip ? 0 : undefined}
+        aria-describedby={hasValueTooltip ? tooltipId : undefined}
+      >
+        {value}
+      </strong>
+      {hasValueTooltip ? (
+        <span id={tooltipId} className={styles.summaryValueTooltip} role="tooltip">
+          <span className={styles.summaryValueTooltipLabel}>{label}</span>
+          <span className={styles.summaryValueTooltipValue}>{tooltipValue}</span>
+          {extra && <span>{extra}</span>}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function SummaryCard({
   label,
   fullLabel,
@@ -116,10 +185,7 @@ export function SummaryCard({
   accent = 'blue',
 }: SummaryCardProps) {
   const Icon = icon ? summaryIconMap[icon] : null;
-  const tooltipId = useId();
-  const tooltipValue = valueTitle ?? value;
   const resolvedLabel = fullLabel ?? label;
-  const hasValueTooltip = tooltipValue !== value;
   const cardClassName = [
     'card',
     styles.summaryCard,
@@ -142,21 +208,7 @@ export function SummaryCard({
         </span>
       </div>
       <div className={styles.summaryCardBody}>
-        <span className={styles.summaryValueWrap}>
-          <strong
-            className={`${styles.summaryValue} ${tone ? styles[`tone${tone}`] : ''}`}
-            tabIndex={hasValueTooltip ? 0 : undefined}
-            aria-describedby={hasValueTooltip ? tooltipId : undefined}
-          >
-            {value}
-          </strong>
-          {hasValueTooltip ? (
-            <span id={tooltipId} className={styles.summaryValueTooltip} role="tooltip">
-              <span className={styles.summaryValueTooltipLabel}>{resolvedLabel}</span>
-              <span className={styles.summaryValueTooltipValue}>{tooltipValue}</span>
-            </span>
-          ) : null}
-        </span>
+        <SummaryValue label={resolvedLabel} value={value} valueTitle={valueTitle} tone={tone} />
         <span className={styles.summaryMeta} title={meta}>
           {meta}
         </span>
@@ -286,7 +338,8 @@ export function RecentPattern({
   variant?: 'default' | 'plain';
 }) {
   const fallbackLength = variant === 'plain' ? 5 : 10;
-  const normalized = pattern.length > 0 ? pattern : Array.from({ length: fallbackLength }, () => true);
+  const normalized =
+    pattern.length > 0 ? pattern : Array.from({ length: fallbackLength }, () => true);
   const visiblePattern = variant === 'plain' ? normalized.slice(-5) : normalized;
   const containerClassName = [
     styles.patternBars,

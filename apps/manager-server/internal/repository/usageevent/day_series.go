@@ -95,7 +95,7 @@ func (r *repository) readDay(ctx context.Context, f AnalyticsFilter, opts Series
 	if opts.Location != nil {
 		zone = opts.Location.String()
 	}
-	return cachedBlock(ctx, r, f, "series-v1/"+zone+"/"+opts.Granularity, build)
+	return cachedBlock(ctx, r, f, "series-v2/"+zone+"/"+opts.Granularity, build)
 }
 
 // 全局 P95 按值计数，不能平均各日的 P95。常见的整数毫秒走直接寻址，
@@ -167,6 +167,8 @@ func (p *seriesPart) mergeDay(day daySeries, start int64) {
 	p.Totals.LatencySamples += day.Totals.LatencySamples
 	p.Totals.AvgLatencyMS.Float64 += day.Totals.AvgLatencyMS.Float64
 	p.Totals.ZeroTokenCalls += day.Totals.ZeroTokenCalls
+	p.Totals.CacheHitTokens += day.Totals.CacheHitTokens
+	p.Totals.CacheInputTokens += day.Totals.CacheInputTokens
 	for _, m := range day.Zero {
 		p.zeroModels[m] = true
 	}

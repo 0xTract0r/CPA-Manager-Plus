@@ -1,10 +1,10 @@
+import { useId, useState } from 'react';
 import type { TFunction } from 'i18next';
-import { Input } from '@/components/ui/Input';
+import { MonitoringSearchInput } from './MonitoringShared';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import {
   IconChevronDown,
   IconRefreshCw,
-  IconSearch,
   IconSlidersHorizontal,
   IconTimer,
 } from '@/components/ui/icons';
@@ -13,6 +13,8 @@ import type { MonitoringTimeRange } from '@/features/monitoring/hooks/useMonitor
 import styles from '../MonitoringCenterPage.module.scss';
 
 type MonitoringFiltersPanelProps = {
+  masked: boolean;
+  hasDrilldown: boolean;
   timeRange: MonitoringTimeRange;
   /**
    * 自定义段的紧凑显示标签(如"最近20天"/"最近20小时"/"07/01~07/14")；
@@ -90,6 +92,8 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
 };
 
 export function MonitoringFiltersPanel({
+  masked,
+  hasDrilldown,
   timeRange,
   customRangeCompactLabel,
   autoRefreshMs,
@@ -134,6 +138,20 @@ export function MonitoringFiltersPanel({
     'monitoring.clear_filters'
   );
 
+  const [expanded, setExpanded] = useState(false);
+  const filtersId = useId();
+  const active = [
+    [selectedAccount, accountOptions],
+    [selectedProvider, providerOptions],
+    [selectedModel, modelOptions],
+    [selectedChannel, channelOptions],
+    [selectedApiKeyHash, apiKeyOptions],
+    [selectedStatus, statusOptions],
+  ] as const;
+  const activeLabels = active.flatMap(([value, options]) =>
+    value && value !== 'all' ? [options.find((o) => o.value === value)?.label ?? '…'] : []
+  );
+  if (hasDrilldown) activeLabels.push(t('monitoring.drilldown_active'));
   const isCustomActive = !QUICK_TIME_RANGE_VALUES.has(timeRange);
 
   return (
@@ -175,17 +193,29 @@ export function MonitoringFiltersPanel({
 
         <div className={styles.controlBarSecondaryRow}>
           <div className={styles.filterSearchInputWrap}>
-            <Input
+            <MonitoringSearchInput
+              masked={masked}
               value={searchInput}
-              onChange={(event) => onSearchChange(event.target.value)}
+              onChange={onSearchChange}
               placeholder={t('monitoring.search_placeholder')}
               className={styles.filterSearchInput}
-              rightElement={<IconSearch size={16} />}
-              aria-label={t('monitoring.search_placeholder')}
             />
           </div>
 
           <div className={styles.refreshControls}>
+            <button
+              type="button"
+              className={styles.filterToggleChip}
+              aria-expanded={expanded}
+              aria-controls={filtersId}
+              data-testid="monitoring-filters-toggle"
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <IconSlidersHorizontal size={15} />
+              {t('monitoring.more_filters')}
+              {activeLabels.length > 0 && <b>{activeLabels.length}</b>}
+              <IconChevronDown size={14} />
+            </button>
             <div className={styles.autoRefreshField}>
               <span className={styles.autoRefreshLabel} title={t('monitoring.auto_refresh')}>
                 <IconTimer size={16} />
@@ -207,6 +237,7 @@ export function MonitoringFiltersPanel({
 
             <button
               type="button"
+              aria-label={t('usage_stats.refresh')}
               className={styles.refreshButton}
               onClick={() => void onRefreshAll()}
               disabled={overallLoading}
@@ -225,14 +256,16 @@ export function MonitoringFiltersPanel({
               title={t('monitoring.clear_filters')}
               aria-label={t('monitoring.clear_filters')}
             >
-              <IconSlidersHorizontal size={16} />
               <span>{clearFiltersLabel}</span>
             </button>
           </div>
         </div>
       </div>
 
-      <div className={styles.filterBar}>
+      {!expanded && activeLabels.length > 0 && (
+        <div className={styles.activeFilterLabels}>{activeLabels.join(' · ')}</div>
+      )}
+      <div className={styles.filterBar} id={filtersId} hidden={!expanded}>
         <div className={styles.filterGrid}>
           <div className={styles.filterAccountStack}>
             <Select

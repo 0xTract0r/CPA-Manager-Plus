@@ -24,7 +24,7 @@ import {
   buildMonitoringInitialStateFromQuery,
   buildModelOptionsFromValues,
   buildProviderOptionsFromValues,
-  buildSecondarySummaryCards,
+  buildTokenSummary,
   computeCacheHitRate,
   formatMonitoringCustomRangeCompactLabel,
   formatMonitoringSummaryScopeText,
@@ -231,6 +231,14 @@ describe('monitoringCenterPageModel filter options', () => {
       ).map((item) => item.value)
     ).toEqual(['all', 'key-a', 'key-b']);
   });
+
+  it.each(['alice@example.com', 'codex:alice@example.com', 'private-alias'])(
+    'keeps a missing selection functional without displaying its value: %s',
+    (value) => {
+      expect(buildAccountOptions([], value, t, 'masked')[1]).toEqual({ value, label: '••••' });
+      expect(buildAccountOptions([], value, t, 'full')[1]).toEqual({ value, label: value });
+    }
+  );
 
   it('uses account row filter values for account options', () => {
     expect(
@@ -1200,7 +1208,7 @@ describe('computeCacheHitRate', () => {
   });
 });
 
-describe('buildSecondarySummaryCards', () => {
+describe('buildTokenSummary', () => {
   const createSummary = (overrides: Partial<MonitoringSummary> = {}): MonitoringSummary => ({
     totalCalls: 100,
     successCalls: 100,
@@ -1227,27 +1235,41 @@ describe('buildSecondarySummaryCards', () => {
     ...overrides,
   });
 
-  it('缓存 token 卡片直接取后端权威 cachedTokens，不叠加 read/creation（防双计翻倍）', () => {
-    // 后端 compatCachedExpr 已把 cachedTokens 算成 cache_read + cache_creation 的权威全量，
-    // 因此 fixture 用真实语义 cachedTokens = cacheReadTokens + cacheCreationTokens（300 = 100 + 200）。
-    // 旧代码把三项再相加会得到 600（翻倍），可能让「缓存 > 总」；修复后卡片应为 300。
-    const summary = createSummary({
+  it('counts cache reads and writes once within normalized input', () => {
+    const tokens = buildTokenSummary(createSummary({
+      cacheInputTokens: 4300,
+      cacheHitTokens: 100,
       cachedTokens: 300,
       cacheReadTokens: 100,
       cacheCreationTokens: 200,
-      totalTokens: 5000,
-    });
+    }), 'en', t);
+    expect(tokens.cached).toMatchObject({ value: '300', valueTitle: '300' });
+    expect(tokens.parts.map((p) => [p.key, p.valueTitle])).toEqual([
+      ['read', '100'], ['write', '200'], ['uncached', '4,000'],
+    ]);
+    expect(tokens.parts.reduce((sum, p) => sum + p.fraction, 0)).toBeCloseTo(1);
+    expect(tokens.rate.value).toBe('2.3%');
+  });
 
-    const cards = buildSecondarySummaryCards(summary, 'en', t);
-    const cachedCard = cards.find((card) => card.icon === 'cache');
+  it('does not report cache writes or old combined counters as actual reads', () => {
+    const writes = buildTokenSummary(createSummary({
+      inputTokens: 122, cacheInputTokens: 95929, cacheHitTokens: 0, cacheCreationTokens: 95807,
+      cachedTokens: 95807,
+    }), 'en', t);
+    expect(writes.rate.value).toBe('0.0%');
+    expect(writes.parts.map((p) => p.valueTitle)).toEqual(['0', '95,807', '122']);
+    const legacy = buildTokenSummary(createSummary({cachedTokens: 1500}), 'en', t);
+    expect(legacy.parts.find((p) => p.key === 'legacy')?.valueTitle).toBe('1,500');
+    expect(legacy.parts.find((p) => p.key === 'read')?.valueTitle).toBe('0');
+    expect(legacy.rate.value).toBe('37.5%');
+  });
 
-    expect(cachedCard).toBeDefined();
-    // 权威值 300，翻倍 bug 会是 600。
-    expect(cachedCard!.value).toBe('300');
-    expect(cachedCard!.value).not.toBe('600');
-    expect(cachedCard!.valueTitle).toBe('300');
-    // 缓存 token 绝不应超过总 token。
-    expect(summary.cachedTokens).toBeLessThan(summary.totalTokens);
+  it('keeps missing rates distinct from zero hits', () => {
+    const empty = buildTokenSummary(createSummary({inputTokens: 0, outputTokens: 0, totalTokens: 0}), 'en', t);
+    expect(empty.rate.value).toBe('--');
+    expect(empty.parts.every((p) => p.fraction === 0)).toBe(true);
+    expect(empty.input.share).toBeNull();
+    expect(empty.output.share).toBeNull();
   });
 });
 

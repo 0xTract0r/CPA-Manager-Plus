@@ -15,6 +15,8 @@
 
 </div>
 
+请求监控的本机对话自动命名见[Codex 对话名称同步](docs/conversation-monitoring.zh-CN.md)。
+
 ## 亮点
 
 - CPA / CLIProxyAPI 网关日常运维：管理提供商、认证文件、OAuth 登录、API Key、额度、日志、插件和系统配置。

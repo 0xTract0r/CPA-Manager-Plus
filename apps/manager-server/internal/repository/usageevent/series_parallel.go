@@ -95,6 +95,8 @@ func (r *repository) scanSeriesPair(ctx context.Context, filter AnalyticsFilter,
 	maps.Copy(recent.days, older.days)
 	recent.Percentiles = append(recent.Percentiles, older.Percentiles...)
 	recent.Totals.ZeroTokenCalls += older.Totals.ZeroTokenCalls
+	recent.Totals.CacheHitTokens += older.Totals.CacheHitTokens
+	recent.Totals.CacheInputTokens += older.Totals.CacheInputTokens
 	recent.Totals.LatencySamples += older.Totals.LatencySamples
 	recent.Totals.AvgLatencyMS.Float64 += older.Totals.AvgLatencyMS.Float64
 	recent.latency.merge(older.latency)

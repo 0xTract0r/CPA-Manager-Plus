@@ -29,6 +29,22 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.column_model': 'Model',
     'monitoring.column_output_tps': 'TPS',
     'monitoring.column_source_api_key': 'Source / API Key',
+    'monitoring.column_source_conversation': 'Source / conversation',
+    'monitoring.conversation': 'Conversation',
+    'monitoring.source': 'Source',
+    'monitoring.input_tokens': 'Input tokens',
+    'monitoring.input_tokens_short': 'Input',
+    'monitoring.output_tokens': 'Output tokens',
+    'monitoring.output_tokens_short': 'Output',
+    'monitoring.reasoning_tokens': 'Reasoning tokens',
+    'monitoring.realtime_total_tokens_label': 'Total',
+    'monitoring.realtime_cache_hit': 'Hit',
+    'monitoring.realtime_cache_miss': 'Miss',
+    'monitoring.realtime_input_total': 'Total input',
+    'monitoring.realtime_raw_value': 'raw',
+    'monitoring.realtime_first_response_short': 'First response',
+    'monitoring.realtime_first_response_hint':
+      'Measured first response-body bytes, not visible text.',
     'monitoring.column_success_rate': 'Success',
     'monitoring.column_time': 'Time',
     'monitoring.column_type': 'Type',
@@ -64,7 +80,8 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.codex_fast_outbound_account': 'Fast outbound · CPA',
     'monitoring.codex_fast_outbound_both': 'Fast outbound · Both',
     'monitoring.codex_fast_outbound_unknown': 'Fast outbound',
-    'monitoring.codex_fast_outbound_hint': 'Sent with priority tier. This does not guarantee faster output. Source: {{source}}.',
+    'monitoring.codex_fast_outbound_hint':
+      'Sent with priority tier. This does not guarantee faster output. Source: {{source}}.',
     'monitoring.codex_fast_blocked': 'Standard request',
     'monitoring.codex_fast_blocked_hint': 'Client Fast was changed to default.',
     'monitoring.reasoning_tier_hint':
@@ -319,7 +336,7 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).not.toContain('Resolved');
     expect(markup).not.toContain('POST /v1/chat/completions');
     expect(markup).toContain('Failed');
-    expect(markup).toMatch(/TTFT<\/span><span class="[^"]+">｜<\/span><span class="[^"]+">Elapsed/);
+    expect(markup).toMatch(/First response[\s\S]*?Elapsed/);
     expect(markup).toContain('500 ms');
     expect(markup).toContain('Elapsed');
     expect(markup).toContain('1.5 s');
@@ -348,7 +365,7 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).toContain('rate limit exceeded');
   });
 
-  it('renders a "view raw request" trigger in the source cell when the row carries a request_id', () => {
+  it('renders a "view raw request" trigger in the status cell when the row carries a request_id', () => {
     const markup = renderPanel(baseRow({ requestId: 'req-trace-42' }));
 
     expect(markup).toContain('View raw request');
@@ -358,7 +375,7 @@ describe('RealtimeEventsPanel', () => {
     );
     // 有 request_id 时不应显示「不可溯源」占位。
     expect(markup).not.toContain('Not traceable');
-    // 触发按钮嵌在 source 单元格里，不新增列(推理/服务合并为单列后共 13 列)。
+    // 触发按钮嵌在 status 单元格里，不新增列(推理/服务合并为单列后共 13 列)。
     expect(markup.match(/<col\b/g)).toHaveLength(13);
   });
 
@@ -390,7 +407,7 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).toMatch(
       /<span class="[^"]*realtimeServiceValue[^"]*">Service: —<\/span><\/div>/
     );
-    expect(markup).toMatch(/TTFT<\/span><span class="[^"]+">｜<\/span><span class="[^"]+">Elapsed/);
+    expect(markup).toMatch(/First response[\s\S]*?Elapsed/);
     expect(markup).toContain(expectedDate);
     expect(markup).toContain(expectedTime);
     // 细分缓存字段(cacheReadTokens/cacheCreationTokens)全为 0 但 legacy cachedTokens=5 时，
@@ -419,7 +436,8 @@ describe('RealtimeEventsPanel', () => {
         apiKeyLabel: 'Team A',
         apiKeyMasked: 'sk-...cdef',
         executorType: 'codex',
-      })
+      }),
+      { accountDisplayMode: 'full' }
     );
 
     expect(markup).toContain('<th>Source / API Key</th>');
@@ -463,9 +481,11 @@ describe('RealtimeEventsPanel', () => {
     const maskedMarkup = renderPanel(row, { accountDisplayMode: 'masked' });
     const fullMarkup = renderPanel(row, { accountDisplayMode: 'full' });
 
-    expect(maskedMarkup).toContain('>生产主账号</span>');
+    expect(maskedMarkup).not.toContain('生产主账号');
+    expect(maskedMarkup).not.toContain('operator.long@example.com');
     expect(maskedMarkup).toContain('>op***@example.com</span>');
-    expect(maskedMarkup).toContain('API Key: Team A');
+    expect(maskedMarkup).toContain('API Key: ******');
+    expect(maskedMarkup).not.toContain('Team A');
     expect(fullMarkup).toContain('>operator.long@example.com</span>');
     expect(fullMarkup).toContain(styles.realtimeSourcePrimary);
     expect(fullMarkup).toContain(styles.realtimeSourceCell);
@@ -473,15 +493,226 @@ describe('RealtimeEventsPanel', () => {
     expect(fullMarkup).toContain(styles.realtimeApiKeyLine);
 
     const noteIndex = fullMarkup.indexOf('生产主账号');
-    const emailIndex = fullMarkup.indexOf('operator.long@example.com');
+    const emailIndex = fullMarkup.indexOf('>operator.long@example.com</span>');
     const apiKeyIndex = fullMarkup.indexOf('API Key: Team A');
     const traceIndex = fullMarkup.indexOf('Request trace and streaming');
     const rawRequestIndex = fullMarkup.indexOf('View raw request');
     expect(noteIndex).toBeGreaterThan(-1);
     expect(noteIndex).toBeLessThan(emailIndex);
-    expect(emailIndex).toBeLessThan(apiKeyIndex);
-    expect(apiKeyIndex).toBeLessThan(traceIndex);
     expect(traceIndex).toBeLessThan(rawRequestIndex);
+    expect(apiKeyIndex).toBeLessThan(traceIndex);
+    expect(emailIndex).toBeLessThan(apiKeyIndex);
+    expect(fullMarkup).toContain(styles.realtimeRequestActions);
+    expect(fullMarkup).toContain('aria-label="Request trace and streaming"');
+    expect(fullMarkup).toContain('aria-label="View raw request"');
+  });
+
+  it('keeps the original source identity, with conversation context under the model and diagnosis by status', () => {
+    const markup = renderPanel(
+      baseRow({ accountNote: '生产主账号', conversationTitle: '并发对话 A', requestId: 'req-a' }),
+      { accountDisplayMode: 'full' }
+    );
+    const cells = markup.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+    expect(cells).toHaveLength(13);
+    expect(cells[0]).toContain('生产主账号');
+    expect(cells[0]).not.toContain('并发对话 A');
+    expect(cells[2]).toContain('client-gpt');
+    expect(cells[2]).toContain('Conversation: 并发对话 A');
+    expect(cells[0]).not.toContain('<button');
+    expect(cells[0]).not.toContain('request-trace');
+    expect(cells[5]).toContain('Success');
+    expect(cells[5]).toContain('aria-label="Request trace and streaming"');
+    expect(cells[5]).toContain('aria-label="View raw request"');
+  });
+
+  it('shows separate timing segments for first response and duration, neutral on failures', () => {
+    vi.stubGlobal('window', { location: { hostname: '127.0.0.1', search: '?density_preview=compact' } });
+    try {
+      const row = baseRow({ failed: false, ttftMs: 5290, latencyMs: 20400, outputTokens: 252, tokensPerSecond: 12.35 });
+      const timing = (markup: string) => markup.split('data-testid="realtime-timing">')[1].split('</div>')[0];
+      expect(timing(renderPanel(row))).toMatch(/warnText.*5.29 s.*badText.*20.4 s/);
+      expect(timing(renderPanel({ ...row, failed: true, ttftMs: null }))).not.toMatch(/goodText|warnText|badText/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('defaults to compact identity and labeled cache totals on a remote host', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'monitor.example.com', search: '' },
+    });
+    try {
+      const markup = renderPanel(
+        baseRow({
+          accountNote: '生产主账号',
+          provider: 'codex',
+          conversationTitle: '并发对话 A',
+          apiKeyLabel: 'Team A',
+          apiKeyHash: 'abc123',
+          inputTokens: 77460,
+          outputTokens: 252,
+          totalTokens: 77712,
+          cachedTokens: 76800,
+          cacheReadTokens: 76800,
+        }),
+        { accountDisplayMode: 'full' }
+      );
+      const cells = markup.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+      expect(cells).toHaveLength(13);
+      // 紧凑列序：时间 → 来源/账号、Key 与对话 → 模型 → 其余指标。
+      expect(cells[0]).toMatch(/\d{4}-\d{2}-\d{2}/);
+      expect(cells[0]).not.toContain('生产主账号');
+      expect(cells[1]).toContain('生产主账号');
+      expect(cells[1]).not.toContain('user@example.com');
+      expect(cells[1]).not.toContain('>·<');
+      expect(cells[1]).toContain('API Key: Team A');
+      expect(cells[1]).toContain('Conversation: 并发对话 A');
+      expect(cells[1].indexOf('生产主账号')).toBeLessThan(cells[1].indexOf('API Key: Team A'));
+      expect(cells[1].indexOf('API Key: Team A')).toBeLessThan(cells[1].indexOf('Conversation: 并发对话 A'));
+      expect(cells[1]).not.toContain('codex');
+      expect(cells[2]).toMatch(/client-gpt[\s\S]*gpt-5\.4[\s\S]*data-testid="realtime-provider"[^>]*>codex</);
+      expect(cells[2]).not.toContain('并发对话 A');
+      const headers = (markup.match(/<th(?: [^>]*)?>[\s\S]*?<\/th>/g) ?? []).map((cell) =>
+        cell.replace(/<[^>]+>/g, '')
+      );
+      expect(headers).toHaveLength(13);
+      expect(headers[0]).toContain('Time');
+      expect(headers[1]).toContain('Source / API Key / Conversation');
+      expect(headers[2]).toContain('Model');
+      expect(cells[10]).toContain('Total 77.7K');
+      expect(cells[10]).toContain('Input 77.5K');
+      expect(cells[10]).toContain('Hit 76.8K');
+      expect(cells[10]).toContain('Miss 660');
+      expect(cells[10]).toContain('Output 252');
+      expect(cells[10]).toContain('Reasoning tokens: 3');
+      expect(cells[10]).toContain('Create: 0');
+      expect(cells[10]).toContain('77,712');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['', '?density_preview=classic'])('hides note-only account aliases in %s', (search) => {
+    vi.stubGlobal('window', { location: { search } });
+    try {
+      const alias = 'private-account-alias';
+      const row = baseRow({
+        accountNote: alias, authLabel: alias, account: alias, accountMasked: alias,
+        source: alias, sourceMasked: alias, provider: 'codex', channel: 'codex',
+      });
+      expect(renderPanel(row, { accountDisplayMode: 'masked' })).not.toContain(alias);
+      expect(renderPanel(row, { accountDisplayMode: 'full' })).toContain(alias);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses the account email only as a fallback for a visible note in compact rows', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: '127.0.0.1', search: '?density_preview=compact' },
+    });
+    try {
+      const sourceCell = (accountNote: string, accountDisplayMode: 'full' | 'masked') => {
+        const html = renderPanel(baseRow({ accountNote, provider: '-' }), { accountDisplayMode });
+        return html.match(/<td data-testid="realtime-caller-cell">[\s\S]*?<\/td>/)?.[0] ?? '';
+      };
+      const named = sourceCell('生产主账号', 'full');
+      expect(named).toContain('生产主账号');
+      expect(named).not.toContain('user@example.com');
+      expect(named).not.toContain('>·<');
+      for (const note of ['', '  ', '-']) {
+        const fallback = sourceCell(note, 'full');
+        expect(fallback).toContain('>user@example.com</span>');
+        expect(fallback).not.toContain('>·<');
+      }
+      const masked = sourceCell('生产主账号', 'masked');
+      expect(masked).not.toContain('生产主账号');
+      expect(masked).not.toContain('user@example.com');
+      expect(masked).toContain('data-email-visibility="masked"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shortens generated key hashes in compact rows while keeping full details and named keys', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: '127.0.0.1', search: '?density_preview=compact' },
+    });
+    try {
+      const hash = 'c0119cd9128a000000000000000000000000000000000000000000000000000000';
+      const markup = renderPanel(
+        baseRow({
+          apiKeyHash: hash,
+          apiKeyLabel: 'sha256:c0119cd9128a',
+          conversationTitle: '并发对话 A',
+        }),
+        { accountDisplayMode: 'full' }
+      );
+      // 旧版写法「API Key: 值」，自动哈希只留 8 位，不带裸 #，不还原长 sha256 标签。
+      expect(markup).toMatch(
+        /data-testid="realtime-api-key"[^>]*><span>API Key: c0119cd9<\/span>/
+      );
+      expect(markup).not.toMatch(/data-testid="realtime-api-key"[^>]*><span>[^<]*#/);
+      expect(markup).not.toMatch(/data-testid="realtime-api-key"[^>]*><span>[^<]*sha256:/);
+      // 完整哈希仍在浮层详情中可达；浮层首行与单元格一致，不出现长 sha256 标签。
+      expect(markup).toContain(`API Key hash: ${hash}`);
+      expect(markup).not.toContain('sha256:c0119cd9128a');
+      // Key 行与对话行使用同一个常规样式类，不再有单独加粗的 Key 样式。
+      const keyClass = markup.match(/class="([^"]*)"[^>]*data-testid="realtime-api-key"/)?.[1];
+      const conversationClass = markup.match(
+        /class="([^"]*)"[^>]*data-testid="realtime-conversation-title"/
+      )?.[1];
+      expect(keyClass).toBeTruthy();
+      expect(keyClass).toBe(conversationClass);
+      expect(keyClass).toContain(styles.realtimeConversationName);
+      const named = renderPanel(
+        baseRow({ apiKeyHash: hash, apiKeyLabel: 'Team A', apiKeyMasked: 'sk-...cdef' }),
+        { accountDisplayMode: 'full' }
+      );
+      expect(named).toMatch(/data-testid="realtime-api-key"[^>]*><span>API Key: Team A<\/span>/);
+      // 无备注时显示掩码值。
+      const masked = renderPanel(
+        baseRow({ apiKeyHash: hash, apiKeyLabel: 'sk-...cdef', apiKeyMasked: 'sk-...cdef' }),
+        { accountDisplayMode: 'full' }
+      );
+      expect(masked).toMatch(
+        /data-testid="realtime-api-key"[^>]*><span>API Key: sk-\.\.\.cdef<\/span>/
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([false, true])('masks key metadata and conversation without mounting raw tooltips (compact=%s)', (compact) => {
+    vi.stubGlobal('window', { location: { hostname: '127.0.0.1', search: compact ? '' : '?density_preview=classic' } });
+    try {
+      const secrets = ['private-key-note', 'sk-private-masked-value', 'd'.repeat(64), 'private-conversation-name'];
+      const row = baseRow({ apiKeyLabel: secrets[0], apiKeyMasked: secrets[1], apiKeyHash: secrets[2], conversationTitle: secrets[3], sessionId: '12345678-1234-1234-1234-123456789012' });
+      const hidden = renderPanel(row, { accountDisplayMode: 'masked' });
+      for (const secret of secrets) expect(hidden).not.toContain(secret);
+      expect(hidden).toContain('API Key: ******');
+      expect(hidden).toContain('Conversation: ******');
+      expect(hidden).not.toContain('caller-key-tooltip');
+      expect(hidden).not.toContain('conversation-tooltip');
+      expect(hidden).not.toContain('apikey-tooltip-');
+      const cells = hidden.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+      if (compact) {
+        expect(cells[1]).not.toContain('openai');
+        expect(cells[1]).not.toContain('>·<');
+        expect(cells[2]).toContain('>openai</small>');
+      } else {
+        expect(cells[0]).toContain('Provider: openai');
+        expect(cells[2]).not.toContain('realtime-provider');
+      }
+      const full = renderPanel(row, { accountDisplayMode: 'full' });
+      for (const secret of secrets) expect(full).toContain(secret);
+      // 紧凑表脱敏时挂 realtimeCompactMasked（合并来源列收窄、不吃宽屏富余），完整模式不挂；
+      // 普通 13 列两种模式都不挂紧凑列宽类。
+      const tableClass = (markup: string) => markup.match(/<table class="([^"]*)"/)?.[1] ?? '';
+      expect(tableClass(hidden).includes(styles.realtimeCompactMasked)).toBe(compact);
+      expect(tableClass(hidden).includes(styles.realtimeCompactTable)).toBe(compact);
+      expect(tableClass(full)).not.toContain(styles.realtimeCompactMasked);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('keeps a long realtime source name constrained and exposes the full name via an overflow tooltip', () => {
@@ -680,9 +911,7 @@ describe('RealtimeEventsPanel', () => {
     const fullMarkup = renderPanel(row, { accountDisplayMode: 'full' });
 
     expect(maskedMarkup).toContain('>ver***@example.com</span>');
-    expect(maskedMarkup).toContain(
-      'title="ver***@example.com · Provider: openai · very-long-user@example.com'
-    );
+    expect(maskedMarkup).not.toContain('very-long-user@example.com');
     expect(fullMarkup).toContain('>very-long-user@example.com</span>');
     expect(fullMarkup).toContain('title="very-long-user@example.com · Provider: openai');
   });
@@ -711,7 +940,7 @@ describe('RealtimeEventsPanel', () => {
     const markup = renderPanel(baseRow({ ttftMs: null }));
 
     expect(markup).toContain('>TPS</th>');
-    expect(markup).toMatch(/TTFT<\/span><span class="[^"]+">｜<\/span><span class="[^"]+">Elapsed/);
+    expect(markup).toMatch(/First response[\s\S]*?Elapsed/);
     expect(markup).not.toContain('500 ms');
     expect(markup).toContain('1.5 s');
     expect(markup).toMatch(
@@ -838,8 +1067,8 @@ describe('RealtimeEventsPanel', () => {
       'aria-label="Service tier requested by the client for this call."'
     );
     // 信息图标的即时浮层 trigger 存在(可聚焦、承担 aria-describedby)：Reasoning/Tier(合并) /
-    // Success / Usage / Cache Hit 共 4 个。
-    expect(markup.match(new RegExp(styles.tableHeaderInfoTrigger, 'g'))?.length).toBe(4);
+    // Success / First response / Usage / Cache Hit 共 5 个。
+    expect(markup.match(new RegExp(styles.tableHeaderInfoTrigger, 'g'))?.length).toBe(5);
     // 列顺序：本次用量(Usage) -> 缓存命中率(Cache Hit) -> 花费(Cost)。
     const usageIdx = markup.indexOf('Usage');
     const cacheHitHeaderIdx = markup.indexOf('Cache Hit');

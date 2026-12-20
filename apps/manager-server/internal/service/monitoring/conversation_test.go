@@ -1,0 +1,97 @@
+package monitoring
+
+import (
+	"context"
+	"testing"
+
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/repository/setting"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/usage"
+)
+
+func TestConversationTitlesAnalytics(t *testing.T) {
+	db := newMonitoringTestStore(t)
+	ctx := context.Background()
+	const id = "codex:00000000-0000-0000-0000-000000000001"
+	events := []usage.Event{
+		{EventHash: "one", TimestampMS: 1001, Timestamp: "1970-01-01T00:00:01.001Z", Model: "gpt", InputTokens: 12345, RawJSON: `{"session_id":"` + id + `"}`},
+		{EventHash: "two", TimestampMS: 1002, Timestamp: "1970-01-01T00:00:01.002Z", Model: "gpt", Failed: true, FailStatusCode: 429, RawJSON: `{"detail":{"session_id":"codex:00000000-0000-0000-0000-000000000002"}}`},
+		{EventHash: "three", TimestampMS: 1003, Timestamp: "1970-01-01T00:00:01.003Z", Model: "gpt", RawJSON: `malformed`},
+	}
+	if _, err := db.InsertEvents(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []setting.ConversationTitle{{SessionID: id, Title: "新标题", UpdatedAtMS: 2000}, {SessionID: id, Title: "旧标题", UpdatedAtMS: 1000}} {
+		if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response, err := New(db).Analytics(ctx, Request{FromMS: 1000, ToMS: 2000, NowMS: 2000, Include: Include{EventsPage: &EventsPage{Limit: 10}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := response.Events.Items
+	if len(rows) != 3 {
+		t.Fatalf("rows: %d", len(rows))
+	}
+	if rows[0].SessionID != "" || rows[0].ConversationTitle != "" {
+		t.Fatal("malformed row matched")
+	}
+	if rows[1].SessionID == "" || rows[1].ConversationTitle != "" || !rows[1].Failed || (rows[1].FailStatusCode == nil || *rows[1].FailStatusCode != 429) {
+		t.Fatal("unmatched failure changed")
+	}
+	if rows[2].SessionID != id || rows[2].ConversationTitle != "新标题" || rows[2].InputTokens != 12345 {
+		t.Fatalf("matched row: %+v", rows[2])
+	}
+	if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{{SessionID: "invalid", Title: "bad", UpdatedAtMS: 1}}); err == nil {
+		t.Fatal("invalid ID accepted")
+	}
+}
+
+func TestTitleSearchAndWeightedCacheAcrossPages(t *testing.T) {
+	db := newMonitoringTestStore(t)
+	ctx := context.Background()
+	const a = "codex:00000000-0000-0000-0000-000000000001"
+	const b = "codex:00000000-0000-0000-0000-000000000002"
+	if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{
+		{SessionID: a, Title: "混合 Case A", UpdatedAtMS: 1}, {SessionID: b, Title: "混合 Case B", UpdatedAtMS: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events := []usage.Event{
+		{EventHash: "one", TimestampMS: 1001, Model: "provider/claude-a", InputTokens: 122, CacheCreationTokens: 95807, CachedTokens: 95807, RawJSON: `{"session_id":"` + a + `"}`},
+		{EventHash: "two", TimestampMS: 1002, Model: "anthropic/gpt-x", InputTokens: 77460, CacheReadTokens: 76800, RawJSON: `{"detail":{"session_id":"` + b + `"}}`},
+		{EventHash: "three", TimestampMS: 1003, Model: "claude-b", InputTokens: 100, CachedTokens: 20, RawJSON: `{"session_id":"` + a + `"}`},
+		{EventHash: "four", TimestampMS: 1004, Model: "gpt", InputTokens: 123, RawJSON: "malformed"},
+	}
+	if _, err := db.InsertEvents(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	req := Request{FromMS: 1000, ToMS: 2000, NowMS: 2000, SearchQuery: " 混合 cASE ", Include: Include{Summary: true, EventsPage: &EventsPage{Limit: 1}}}
+	run := func() Response {
+		t.Helper()
+		res, err := New(db).Analytics(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := run()
+	if len(res.Events.Items) != 1 || res.Summary.TotalCalls != 3 || res.Summary.CacheHitTokens != 76820 || res.Summary.CacheInputTokens != 95929+77460+120 || res.Summary.InputTokens != 122+77460+100 {
+		t.Fatalf("summary across pages: %+v", res.Summary)
+	}
+	limit := 0.1
+	req.Filters.MaxCacheHitRate = &limit
+	res = run()
+	if res.Summary.TotalCalls != 1 || res.Summary.CacheHitTokens != 0 || res.Events.Items[0].SessionID != a {
+		t.Fatalf("write-only cache: %+v", res.Summary)
+	}
+	req.Filters = Filters{CacheStatus: "creation"}
+	if res = run(); res.Summary.TotalCalls != 1 || res.Summary.CacheHitTokens != 0 {
+		t.Fatal("cache creation counted as hit")
+	}
+	req.SearchQuery = "case B"
+	req.Filters = Filters{Models: []string{"claude-b"}}
+	if run().Summary.TotalCalls != 0 {
+		t.Fatal("title escaped explicit model filter")
+	}
+}

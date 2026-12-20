@@ -26,7 +26,8 @@
 .page {
   container: monitoring-page / inline-size;
   display: grid;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   min-width: 0;
 }
 
@@ -1873,7 +1874,8 @@
 // 容器，--monitor-* 自定义属性在此重新声明一份，否则拿不到父级 :root 变量。
 // 语义上这只是信息提示（非失败态），不复用 .realtimeFailureTooltip 的红色描边。
 .realtimeModelTooltip {
-  --monitor-surface-elevated: color-mix(in srgb, var(--bg-primary) 82%, var(--surface-subtle));
+  // 数值详情使用不透明底色，避免玻璃主题下底层请求的数字透出。
+  --monitor-surface-elevated: var(--surface-subtle);
   --monitor-ink: var(--text-primary);
   --monitor-muted: var(--text-secondary);
   --monitor-line: var(--border-color);
@@ -1985,8 +1987,7 @@
   white-space: nowrap;
 }
 
-// 来源列比其它 primaryCell 多承载账号身份和两个排障入口，使用 3px 纵向节奏；各项仍是
-// 独立网格行，不把语义不同的操作或字段挤到同一行。
+// 来源身份按3px节奏排布，诊断图标位于独立的状态单元格，不占用名称和邮箱宽度。
 .realtimeTable .realtimeSourceCell {
   gap: 3px;
 }
@@ -2000,12 +2001,7 @@
   word-break: normal;
 }
 
-// 「查看原始请求」行内触发按钮：贴合 source 单元格内的堆叠 <small> 元数据样式，
-// 不新增列，避免改动 colgroup / colSpan。
-// min-width:0 是关键：作为 .primaryCell 网格的子项，flex 容器默认的自动最小尺寸按内容
-// 撑开(min-width:auto)，窄列下会连同图标+文案一起把按钮撑宽、溢出到相邻的模型列；
-// 加上 overflow:hidden 兜底裁切，图标 flex-shrink:0 保持不被挤压，文案 span 用省略号
-// 收窄(而不是让整段文案消失或换行破坏单行高度)。
+// 请求状态下方的诊断图标共用行内按钮样式；保持最小宽度约束和键盘焦点提示。
 .realtimeRequestLogTrigger {
   display: inline-flex;
   align-items: center;
@@ -2785,8 +2781,7 @@
 @container monitoring-page (max-width: 900px) {
   .filterGrid,
   .summaryHero,
-  .summarySub,
-  .summaryGrid {
+  .summarySub {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -2921,7 +2916,6 @@
   .filterGrid,
   .summaryHero,
   .summarySub,
-  .summaryGrid,
   .priceGrid {
     grid-template-columns: 1fr;
   }
@@ -3056,6 +3050,19 @@
   }
 }
 
+// 统计卡片保留原有高度，独立于筛选栏换行，避免平板上八张卡片挤成一列。
+@container monitoring-page (max-width: 640px) {
+  .summaryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container monitoring-page (max-width: 300px) {
+  .summaryGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @container monitoring-page (max-width: 480px) {
   .accountOverviewMetricGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3174,4 +3181,540 @@
 .loadMoreEventsSummary {
   color: var(--color-text-muted, #6b7280);
   font-size: 13px;
+}
+
+// 对话在紧凑预览中归入来源列，来源主识别优先级不变。
+.realtimeTable .primaryCell .realtimeConversationName {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  color: var(--monitor-muted);
+}
+
+.realtimeTable .primaryCell .realtimeSourceMeta {
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--monitor-muted);
+}
+
+.realtimeRequestActions {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+
+  .realtimeRequestLogTrigger,
+  .realtimeRequestLogUntraceable {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    color: var(--monitor-muted);
+    border-radius: 4px;
+  }
+
+  .realtimeRequestLogTrigger:hover {
+    color: var(--monitor-accent-strong);
+    background: var(--monitor-surface);
+  }
+}
+
+// 密度方案仅由本地预览参数启用；行高使用内容最小高度，不裁剪明细或状态。
+.table.realtimeTable.realtimeCompactTable {
+  // 先保证完整日期和速度单位可读，宽度不足时滚动而不是压缩字段。
+  // 以下为各列「内容所需」的基础宽度（窄屏横滚时的实际列宽）；宽屏富余按下方规则分配。
+  // 窄屏仍给可滚动区留出完整用量列的宽度。
+  --realtime-col-time: clamp(92px, 100cqw - 162px, 104px);
+  --realtime-col-model: 132px;
+  --realtime-col-reasoning: 92px;
+  --realtime-col-recent: 58px;
+  --realtime-col-status: 108px;
+  // 默认按左右各 10px 的表头内边距预留信息图标。
+  --realtime-col-success: 74px;
+  --realtime-col-calls: 56px;
+  --realtime-col-tps: 84px;
+  --realtime-col-latency: 122px;
+  // 用量三行「总量 / 输入·输出 / 命中·未中」：2026-11-19 真实快照首 50 行最长自然宽 122px，
+  // 中文 6 位极值「命中 999.9K · 未中 999.9K」约 136px；160px 去掉左右 8px 内边距后留 144px，
+  // 保持三行。英/俄极端大值会在「·」处换行而非裁切，精确值仍在浮层。
+  --realtime-col-usage: 160px;
+  --realtime-col-cache: 86px;
+  --realtime-col-cost: 72px;
+  // 来源列合并账号、Key 和对话。手机上给固定时间列留足空间，长文本截断后可展开。
+  --realtime-source-width: 248px;
+  --realtime-source-limit: 310px;
+  &.realtimeCompactMasked {
+    --realtime-source-width: 190px;
+    --realtime-source-limit: 190px;
+  }
+
+  // 中等宽度收紧单元格内边距，横滚至花费时为前面的状态和速度留出空间。
+  @container realtime-logs (min-width: 900px) and (max-width: 1200px) {
+    --realtime-col-time: 96px;
+    --realtime-col-status: 104px;
+    --realtime-col-tps: 76px;
+    --realtime-col-latency: 112px;
+    --realtime-col-success: 66px;
+    --realtime-col-calls: 44px;
+    --realtime-col-cache: 76px;
+    --realtime-col-cost: 64px;
+
+    --realtime-cell-padding: 6px;
+    thead th { padding-inline: var(--realtime-cell-padding); }
+  }
+
+  thead th:nth-child(2) {
+    text-transform: none;
+  }
+
+  // 宽屏优先留出标题空间。用量保持 160px，其余 11 列均分余量。
+  --realtime-source-base: clamp(
+    148px,
+    100cqw - var(--realtime-col-time) - 2px,
+    var(--realtime-source-width)
+  );
+  --realtime-compact-fixed: calc(
+    var(--realtime-col-time) + var(--realtime-col-model) + var(--realtime-col-reasoning) +
+      var(--realtime-col-recent) + var(--realtime-col-status) + var(--realtime-col-success) +
+      var(--realtime-col-calls) + var(--realtime-col-tps) + var(--realtime-col-latency) +
+      var(--realtime-col-usage) + var(--realtime-col-cache) + var(--realtime-col-cost)
+  );
+  --realtime-compact-share: calc(
+    max(0px, 100cqw - var(--realtime-compact-fixed) - var(--realtime-source-limit)) / 11
+  );
+  min-width: calc(var(--realtime-compact-fixed) + var(--realtime-source-base));
+  width: 100%;
+
+  // 列序与 RealtimeEventsPanel 的紧凑表头一致。来源列吸收弹性宽度与舍入误差。
+  @each $index, $column in (
+    1: time,
+    2: source,
+    3: model,
+    4: reasoning,
+    5: recent,
+    6: status,
+    7: tps,
+    8: latency,
+    9: success,
+    10: calls,
+    11: usage,
+    12: cache,
+    13: cost
+  ) {
+    col:nth-child(#{$index}) {
+      @if $column == source {
+        width: auto;
+      } @else if $column == usage {
+        width: var(--realtime-col-usage);
+      } @else {
+        width: calc(var(--realtime-col-#{$column}) + var(--realtime-compact-share));
+      }
+    }
+  }
+
+  // 独立边框跟随固定单元格，滚动时表头上沿不透出下方文字。
+  border-collapse: separate;
+  border-spacing: 0;
+
+  tbody tr {
+    height: 78px;
+  }
+
+  tbody td {
+    padding: 7px var(--realtime-cell-padding, 8px);
+    font-size: 12px;
+    line-height: 18px;
+    border-top: 0;
+    border-bottom: 1px solid var(--monitor-line);
+    box-shadow: none;
+  }
+
+  tbody td:first-child,
+  tbody td:last-child {
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+  }
+
+  .primaryCell {
+    gap: 2px;
+  }
+
+  .realtimeModelTextClamp {
+    display: block;
+    -webkit-line-clamp: unset;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .realtimeCompactSource {
+    gap: 3px;
+
+    > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    > span, > small {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 16px;
+    }
+  }
+
+  .realtimeIdentityLine {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    color: var(--monitor-muted);
+    line-height: 18px;
+
+    > :last-child {
+      min-width: 0;
+    }
+
+    @container realtime-logs (max-width: 290px) {
+      gap: 2px;
+      > [data-email-visibility='masked'] { max-width: 74%; }
+    }
+  }
+
+  .realtimeCompactSourcePrimary {
+    flex: 0 0 auto;
+    max-width: 68%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-primary);
+    cursor: help;
+
+    &:only-child { max-width: 100%; }
+  }
+
+  .realtimeCompactUsage {
+    cursor: help;
+
+    > span:first-child {
+      font-size: 12px;
+      line-height: 18px;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--monitor-accent);
+      outline-offset: 3px;
+      border-radius: 3px;
+    }
+  }
+
+  .realtimeCompactFlow {
+    display: flex;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--monitor-muted);
+    white-space: nowrap;
+
+    > span {
+      min-width: 0;
+    }
+
+    flex-wrap: wrap;
+    row-gap: 0;
+
+    > span[aria-hidden] {
+      flex: none;
+    }
+  }
+}
+
+.realtimeCompactScroll {
+  // 作为紧凑表列宽计算的尺寸容器（cqw 基准），只取内联方向，不影响高度与滚动。
+  container: realtime-logs / inline-size;
+  max-height: min(65vh, 650px);
+  overflow: auto;
+  position: relative;
+  isolation: isolate;
+  scrollbar-gutter: stable;
+
+  &:focus-visible {
+    outline: 2px solid var(--monitor-accent);
+    outline-offset: 2px;
+  }
+}
+
+// 表头和数据用相同的偏移量，跨列的空状态不参与固定。
+@mixin pin-realtime-column($index, $offset) {
+  thead th:nth-child(#{$index}),
+  tbody td:nth-child(#{$index}):not([colspan]) {
+    position: sticky;
+    left: $offset;
+    z-index: 3;
+    background: var(--app-surface-strong);
+    box-shadow: none;
+  }
+
+  thead th:nth-child(#{$index}) {
+    z-index: 7;
+  }
+
+  tbody .logRowFailed td:nth-child(#{$index}) {
+    background: color-mix(in srgb, var(--monitor-red) 7%, var(--app-surface-strong));
+  }
+}
+
+.table.realtimeTable.realtimeCompactTable {
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--app-surface-strong);
+  }
+
+  // 以表格的实际可视宽度为准，侧栏开合、缩放和脱敏时重新计算。
+  --time-width: calc(var(--realtime-col-time) + var(--realtime-compact-share));
+  @include pin-realtime-column(1, 0);
+
+  @container realtime-logs (min-width: 520px) {
+    @include pin-realtime-column(2, var(--time-width));
+  }
+
+  .realtimeCompactStatus {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .realtimeRequestActions {
+    align-self: center;
+  }
+
+  .realtimeSpeedUnit {
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--monitor-muted);
+    white-space: nowrap;
+  }
+}
+
+.realtimeScrollHint {
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--monitor-muted);
+  margin-bottom: 5px;
+}
+
+// 首屏保留常用操作、统计范围和核心指标。明细与高级筛选按需展开。
+.page .toolbarPanel {
+  padding: 12px 16px;
+  .controlBar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .filterBar[hidden] { display: none; }
+  .filterBar:not([hidden]), .activeFilterLabels {
+    border-top: 1px solid var(--monitor-line);
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+  .activeFilterLabels {
+    font-size: 12px;
+    color: var(--monitor-muted);
+    overflow-wrap: anywhere;
+  }
+  .refreshControls {
+    flex-flow: row wrap;
+    align-items: center;
+    .clearButton, .refreshButton { width: auto; flex: none; }
+    .autoRefreshField { padding: 0 3px; flex-flow: row nowrap; align-items: center; }
+  }
+  .filterToggleChip { min-height: 32px; }
+}
+
+.summaryBar, .summaryToggle, .moreActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--monitor-muted);
+}
+.summaryBar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  .summaryScopeCaption { margin: 0; }
+}
+.summaryToggle, .moreActions {
+  background: transparent;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+  &:hover { background: var(--monitor-surface-hover); color: var(--monitor-ink); }
+}
+.moreActions { display: none; }
+.summaryToggle[aria-expanded='true'] svg, .moreActions[aria-expanded='true'] svg,
+.toolbarPanel .filterToggleChip[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
+.page .summarySection { gap: 5px; }
+.summaryCompact {
+  min-width: 0;
+  .summaryGrid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    gap: 0;
+    border-radius: 12px;
+    border: 1px solid var(--monitor-line);
+    background: var(--monitor-surface);
+  }
+  .summaryCard {
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 0;
+    gap: 3px;
+    min-height: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    &:hover { transform: none; box-shadow: none; }
+  }
+  .summaryCardChart, .summaryMeta { display: none; }
+  .summaryIcon { width: 18px; height: 18px; flex-basis: 18px; border-radius: 5px; }
+  .summaryIcon svg { width: 13px; height: 13px; }
+  .summaryLabel { font-size: 12px; }
+  .summaryCardBody { margin-top: 0; }
+  .summaryCard .summaryValue { font-size: 17px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .summaryCardHeader { min-width: 0; }
+}
+.page .autoRefreshSelectTrigger,
+.page .accountOverviewSortSelectTrigger,
+.page .pageSizeSelectTrigger { padding-inline-end: 8px !important; }
+@container monitoring-page (min-width: 1051px) {
+  .summaryCompact .summaryCard {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding-block: 12px;
+    flex-wrap: wrap;
+    .summaryValue { white-space: nowrap; }
+  }
+}
+@container monitoring-page (min-width: 1150px) {
+  .page .toolbarPanel .segmentedControl { justify-self: start; max-width: 42cqw; }
+  .page .toolbarPanel .controlBar {
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .page .toolbarPanel .controlBarSecondaryRow {
+    grid-template-columns: minmax(145px, 1fr) minmax(0, max-content);
+  }
+}
+
+// 上段为首响应，下段为总耗时。色条和行标签共享网格，缺测不占用成功色。
+.timingCell {
+  display: inline-grid;
+  min-width: min(100%, 98px);
+  vertical-align: middle;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+.timingLine {
+  display: grid;
+  grid-template-columns: 4px auto 1fr;
+  gap: 6px;
+  color: var(--monitor-muted);
+  text-align: left;
+  white-space: nowrap;
+  b { text-align: right; color: var(--monitor-ink); font-weight: 600; }
+  &:first-child .timingSegment { border-radius: 3px 3px 0 0; margin-bottom: 1px; }
+  &:last-child .timingSegment { border-radius: 0 0 3px 3px; }
+}
+.timingSegment {
+  background: var(--monitor-line-strong);
+  &.goodText { background: var(--monitor-green); }
+  // 部分主题的 --warning-color 与 error-color 相同，此处需要可分辨的三档。
+  &.warnText { background: var(--color-warning); }
+  &.badText { background: var(--monitor-red); }
+}
+
+@container monitoring-page (max-width: 1050px) {
+  .summaryCompact .summaryGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .summaryCompact .summaryCard { padding: 6px 10px; }
+  @container monitoring-page (min-width: 700px) {
+    .summaryCompact .summaryGrid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
+  .page .monitorActionBar {
+    flex-flow: row wrap;
+    .moreActions { display: inline-flex; }
+    .moreActions[aria-expanded='false'] + .actionGroup { display: none; }
+    .actionGroup { order: 3; flex: 1 0 100%; }
+    .actionBarMeta { width: auto; flex: 1 1 260px; flex-flow: row wrap; justify-content: flex-end; }
+    .statusMeta > span { width: auto; }
+  }
+  .dataPanel .dataPanelHeader { gap: 8px; padding: 10px 12px; flex-flow: row wrap; }
+  .dataPanel .realtimeHeaderActions {
+    flex-flow: row wrap;
+    gap: 6px;
+    > span, > button { width: auto; flex: none; }
+  }
+  .page .toolbarPanel .controlBarSecondaryRow {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 8px;
+    .filterSearchInputWrap { flex: 1 1 220px; min-width: 0; }
+    .refreshControls { width: auto; gap: 6px; }
+    .refreshControls .refreshButton { width: auto; min-width: 36px; }
+    .autoRefreshSelect { width: 100px; }
+    .autoRefreshField { width: auto; }
+  }
+}
+@container monitoring-page (max-width: 640px) {
+  .page .toolbarPanel, .page .monitorActionBar { padding: 8px; }
+  .dataPanel .tabButtonCard { padding-inline: 8px; gap: 5px; }
+  .dataPanel .tabIcon { display: none; }
+  .page .monitorActionBar {
+    gap: 4px;
+    .actionBarMeta { gap: 4px; flex: 1 1 160px; }
+    // 顶部调用总量已在下方指标栏常驻，手机避免重复一行。
+    .statusMeta > .statusCallCount { display: none; }
+    .statusMeta > span { padding: 0 6px; font-size: 11px; min-height: 26px; }
+  }
+  .page .toolbarPanel .controlBarSecondaryRow {
+    .filterSearchInputWrap { flex-basis: 100%; }
+    .refreshControls { justify-content: space-between; flex: 1 1 100%; }
+    .autoRefreshLabel { display: none; }
+    .autoRefreshSelect { width: 90px; }
+    .refreshControls .filterToggleChip { padding-inline: 8px; gap: 5px; }
+    .refreshButtonLabel { display: none; }
+    .refreshButton { padding: 0 9px; width: auto; flex: none; }
+    .clearButton { width: auto; padding: 0 8px; }
+  }
+  .summaryCompact {
+    .summaryCard { padding: 5px; gap: 1px; }
+    .summaryCard .summaryValue { font-size: 13px; }
+    .summaryLabel { font-size: 11px; }
+    .summaryIcon { display: none; }
+  }
+  .dataPanel .realtimeHeaderActions > span { display: none; }
+  .page .toolbarPanel .segmentedControl { scrollbar-width: thin; }
+  .page .toolbarPanel .segmentButton { min-height: 32px; padding-inline: 8px; }
+  .dataPanel .realtimeHeaderActions > button { min-height: 30px; padding-inline: 7px; }
 }

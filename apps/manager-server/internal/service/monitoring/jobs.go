@@ -237,7 +237,10 @@ func (s *Service) runJob(ctx context.Context, j *analysisJob) (Response, error) 
 	if prev := req.FromMS - (req.ToMS - req.FromMS); req.Include.SummaryComparison && prev > 0 {
 		first := result
 		publish("comparison", 0, 0, &first)
-		filter := buildFilter(req)
+		filter, err := s.analyticsFilter(ctx, req)
+		if err != nil {
+			return Response{}, err
+		}
 		filter.FromMS, filter.ToMS = prev, req.FromMS
 		comparison, err := s.comparison(ctx, filter, j.prices)
 		if err != nil {

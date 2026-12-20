@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { DropdownMenu } from '@/components/ui/DropdownMenu';
-import { Input } from '@/components/ui/Input';
+import { MonitoringSearchInput } from './MonitoringShared';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import {
   IconChevronDown,
@@ -12,7 +12,6 @@ import {
   IconInfo,
   IconMoreVertical,
   IconRefreshCw,
-  IconSearch,
 } from '@/components/ui/icons';
 import {
   AccountExpandedDetails,
@@ -166,13 +165,12 @@ export function AccountOverviewPanelActions({
     <div className={styles.accountOverviewHeaderActions}>
       <div className={styles.accountOverviewToolbarRow}>
         <div className={styles.accountOverviewSearchWrap}>
-          <Input
+          <MonitoringSearchInput
+            masked={accountDisplayMode === 'masked'}
             value={searchInput}
-            onChange={(event) => onSearchChange(event.target.value)}
+            onChange={onSearchChange}
             placeholder={t('monitoring.account_overview_search_placeholder')}
             className={styles.accountOverviewSearchInput}
-            rightElement={<IconSearch size={16} />}
-            aria-label={t('monitoring.account_overview_search_placeholder')}
           />
         </div>
         <button
