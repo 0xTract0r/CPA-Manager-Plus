@@ -28,9 +28,6 @@ export const buildRealtimeSourceDisplay = (
   t: TFunction,
   accountDisplayMode: AccountDisplayMode = 'masked'
 ) => {
-  const channel = hasReadableRealtimeValue(row.channel) ? row.channel.trim() : '';
-  const provider = hasReadableRealtimeValue(row.provider) ? row.provider.trim() : '';
-  const host = hasReadableRealtimeValue(row.channelHost) ? row.channelHost.trim() : '';
   const rawNote = hasReadableRealtimeValue(row.accountNote) ? row.accountNote!.trim() : '';
   // 脱敏模式下账号备注属于自由文本身份信息：备注本身以及与备注相同的 source/authLabel
   // （authMeta.label 默认取备注）都从展示/title 中剔除；完整模式保持原文。
@@ -38,8 +35,12 @@ export const buildRealtimeSourceDisplay = (
   const note = isMasked ? '' : rawNote;
   const hideNote = (value: string | null | undefined) =>
     isMasked && rawNote && String(value || '').trim() === rawNote ? '' : value;
-  const fullAccount = firstReadable(row.account, hideNote(row.authLabel), row.accountMasked);
-  const maskedAccountValue = firstReadable(row.accountMasked, row.account);
+  const channel = firstReadable(hideNote(row.channel));
+  const provider = firstReadable(hideNote(row.provider));
+  const host = firstReadable(hideNote(row.channelHost));
+  // 缺邮箱时 account 与 accountMasked 也可能从 authLabel 回填为同一条备注。
+  const fullAccount = firstReadable(hideNote(row.account), hideNote(row.authLabel), hideNote(row.accountMasked));
+  const maskedAccountValue = firstReadable(hideNote(row.accountMasked), hideNote(row.account));
   const maskedAccount = readEmailLike(maskedAccountValue) && !maskedAccountValue.includes('*')
     ? maskAccountEmail(maskedAccountValue)
     : maskedAccountValue || '••••';
@@ -53,13 +54,13 @@ export const buildRealtimeSourceDisplay = (
   const account = accountDisplayMode === 'full' ? fullAccount : maskedAccount;
   const fullSource = firstReadable(
     hideNote(row.source),
-    row.account,
+    hideNote(row.account),
     hideNote(row.authLabel),
     hideNote(row.sourceMasked)
   );
   const maskedSource = firstReadable(
     hideNote(row.sourceMasked),
-    row.accountMasked,
+    hideNote(row.accountMasked),
     hideNote(row.authLabel),
     hideNote(row.source)
   );
@@ -68,8 +69,8 @@ export const buildRealtimeSourceDisplay = (
   const primary =
     firstReadable(
       note,
-      hideNote(channel) && !isGenericMonitoringProviderLabel(channel) ? channel : '',
-      hideNote(host),
+      channel && !isGenericMonitoringProviderLabel(channel) ? channel : '',
+      host,
       source,
       provider && !isGenericMonitoringProviderLabel(provider) ? provider : '',
       account || '',

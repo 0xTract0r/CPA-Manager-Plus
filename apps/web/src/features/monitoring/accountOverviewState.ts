@@ -217,7 +217,8 @@ export const resolveAccountDisplayText = (
   if (displayMode === 'masked') {
     // 备注、authLabel、渠道别名都可能携带身份；脱敏只展示安全账号标识。
     const candidate = firstReadableAccountValue(row.accountMasked, row.account);
-    const primary = readEmailLike(candidate) && !candidate.includes('*') ? maskAccountEmail(candidate) : candidate || '••••';
+    const email = readEmailLike(candidate);
+    const primary = email ? (email.includes('*') ? email : maskAccountEmail(email)) : '••••';
     return { primary, secondary: '', fullAccount: primary, title: primary };
   }
 

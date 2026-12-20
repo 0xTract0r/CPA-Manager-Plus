@@ -592,6 +592,21 @@ describe('RealtimeEventsPanel', () => {
     }
   });
 
+  it.each(['', '?density_preview=classic'])('hides note-only account aliases in %s', (search) => {
+    vi.stubGlobal('window', { location: { search } });
+    try {
+      const alias = 'private-account-alias';
+      const row = baseRow({
+        accountNote: alias, authLabel: alias, account: alias, accountMasked: alias,
+        source: alias, sourceMasked: alias, provider: 'codex', channel: 'codex',
+      });
+      expect(renderPanel(row, { accountDisplayMode: 'masked' })).not.toContain(alias);
+      expect(renderPanel(row, { accountDisplayMode: 'full' })).toContain(alias);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('uses the account email only as a fallback for a visible note in compact rows', () => {
     vi.stubGlobal('window', {
       location: { hostname: '127.0.0.1', search: '?density_preview=compact' },

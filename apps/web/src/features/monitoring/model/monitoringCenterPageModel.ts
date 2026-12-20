@@ -313,7 +313,9 @@ export const buildAccountOptions = (
         .sort((left, right) => left[1].localeCompare(right[1]))
         .map(([value, label]) => ({ value, label })),
     ],
-    selectedAccount
+    selectedAccount,
+    // 已保存的选择可能先于候选列表恢复，原值可能包含提供方前缀和明文邮箱。
+    accountDisplayMode === 'masked' ? '••••' : selectedAccount
   );
 
 export const buildModelOptions = (

@@ -152,6 +152,19 @@ describe('accountOverviewState', () => {
     });
   });
 
+  it('hides a note used as the fallback account in the overview', () => {
+    const row = createAccountRow({
+      account: 'private-alias',
+      displayAccount: 'private-alias',
+      accountMasked: 'private-alias',
+      authLabels: ['private-alias'],
+    });
+    expect(resolveAccountDisplayText(row, 'masked')).toEqual({
+      primary: '••••', secondary: '', fullAccount: '••••', title: '••••',
+    });
+    expect(resolveAccountDisplayText(row, 'full').primary).toBe('private-alias');
+  });
+
   it('keeps channel labels primary while switching account secondary text', () => {
     const row = createAccountRow({
       account: 'account@example.com',

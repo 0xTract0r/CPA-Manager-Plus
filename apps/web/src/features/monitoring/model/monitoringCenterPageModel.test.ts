@@ -232,6 +232,14 @@ describe('monitoringCenterPageModel filter options', () => {
     ).toEqual(['all', 'key-a', 'key-b']);
   });
 
+  it.each(['alice@example.com', 'codex:alice@example.com', 'private-alias'])(
+    'keeps a missing selection functional without displaying its value: %s',
+    (value) => {
+      expect(buildAccountOptions([], value, t, 'masked')[1]).toEqual({ value, label: '••••' });
+      expect(buildAccountOptions([], value, t, 'full')[1]).toEqual({ value, label: value });
+    }
+  );
+
   it('uses account row filter values for account options', () => {
     expect(
       buildAccountOptions(
