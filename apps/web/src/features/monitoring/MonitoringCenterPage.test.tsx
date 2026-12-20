@@ -54,6 +54,7 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.token_cache_write': 'Write',
     'monitoring.token_uncached_input': 'Uncached input',
     'monitoring.token_cache_total': 'Cache reads and writes',
+    'monitoring.token_cache_usage': 'Cache usage',
     'monitoring.reasoning_tokens_short': 'Reasoning',
     'monitoring.column_cache_hit_rate': 'Cache hit rate',
     'monitoring.input_tokens': 'Input Tokens',
@@ -139,12 +140,25 @@ describe('MonitoringCenterPage summary cards', () => {
     });
     const tokens = buildTokenSummary(summary, 'en', t);
 
-    const html = renderToStaticMarkup(
+    const overview = renderToStaticMarkup(
       <MonitoringSummarySection
         primaryCards={primaryCards}
         tokenSummary={tokens}
         detailsLabel="Stats details"
       />
+    );
+    expect(overview).toContain('aria-expanded="false"');
+    expect(overview.match(/<strong\b/g)).toHaveLength(8);
+    expect(overview).not.toContain('data-testid="token-usage"');
+    const cacheCard = overview.slice(overview.indexOf('Cache hit rate'));
+    expect(cacheCard).toMatch(/<strong[^>]*>16\.0%<\/strong>/);
+    expect(cacheCard).toContain('>Cache usage 999.9M</span>');
+    expect(cacheCard).toContain('Cache reads and writes 999,900,000');
+    expect(overview).toContain('Share 99.6%');
+    expect(overview).toContain('Share 0.4%');
+
+    const html = renderToStaticMarkup(
+      <MonitoringSummarySection primaryCards={primaryCards} tokenSummary={tokens} />
     );
     const labels = [
       'Total calls',
@@ -165,7 +179,6 @@ describe('MonitoringCenterPage summary cards', () => {
       previousIndex = index;
     });
 
-    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('_summaryGrid');
     expect(html.match(/data-testid="token-usage"/g)).toHaveLength(1);
     const [usage, cache] = html.split('data-testid="cache-summary"');
