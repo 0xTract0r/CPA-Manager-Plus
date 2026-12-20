@@ -8,16 +8,21 @@ import {
   IconTimer,
 } from '@/components/ui/icons';
 import { MonitoringPanel } from '@/features/monitoring/components/MonitoringPanel';
-import { UsageTimeRangeControl } from '@/components/usage/UsageTimeRangeControl';
+import {
+  UsageTimeRangeControl,
+  type UsageTimeRangeQuickPreset,
+} from '@/components/usage/UsageTimeRangeControl';
 import type {
   UsageTimeRangeBounds,
-  UsageVisibleTimeRange,
+  UsageTimeRangeValue,
 } from '@/components/usage/timeRangePresets';
 import type { MonitoringCustomTimeRange } from '@/features/monitoring/model/types';
 import styles from '../MonitoringCenterPage.module.scss';
 
 type MonitoringFiltersPanelProps = {
-  timeRange: UsageVisibleTimeRange;
+  timeRange: UsageTimeRangeValue;
+  // 顶部一行一键滚动快捷档（1h/3h/24h/7d/14d/30d），已在上层本地化好标签。
+  quickPresets: ReadonlyArray<UsageTimeRangeQuickPreset>;
   // 当前自定义范围边界，传给共享的 UsageTimeRangeControl 以便复现弹层内的开始/结束时间。
   customRange: MonitoringCustomTimeRange | null;
   autoRefreshMs: string;
@@ -44,7 +49,7 @@ type MonitoringFiltersPanelProps = {
   usageStatisticsEnabled: boolean;
   overallLoading: boolean;
   t: TFunction;
-  onTimeRangeChange: (value: UsageVisibleTimeRange) => void;
+  onTimeRangeChange: (value: Exclude<UsageTimeRangeValue, 'custom'>) => void;
   onCustomRangeApply: (range: UsageTimeRangeBounds) => void;
   onAutoRefreshChange: (value: string) => void;
   onRefreshAll: () => void | Promise<void>;
@@ -75,6 +80,7 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
 
 export function MonitoringFiltersPanel({
   timeRange,
+  quickPresets,
   customRange,
   autoRefreshMs,
   selectedAccount,
@@ -125,10 +131,11 @@ export function MonitoringFiltersPanel({
         <div className={styles.controlTimeRange}>
           <UsageTimeRangeControl
             value={timeRange}
+            quickPresets={quickPresets}
             customRange={customRange}
             t={t}
             ariaLabel={t('monitoring.filter_time_range')}
-            onPresetChange={(range) => onTimeRangeChange(range)}
+            onPresetChange={onTimeRangeChange}
             onCustomRangeApply={onCustomRangeApply}
           />
         </div>

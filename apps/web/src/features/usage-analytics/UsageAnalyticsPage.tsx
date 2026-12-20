@@ -106,6 +106,7 @@ import {
   type UsageTrendMetricKey,
 } from './usageAnalyticsModel';
 import { UsageTimeRangeControl } from '@/components/usage/UsageTimeRangeControl';
+import type { UsageQuickRollingRange } from '@/components/usage/timeRangePresets';
 import { useUsageAnalytics } from './useUsageAnalytics';
 import { UsageSummarySection } from './components/UsageSummaryCards';
 import {
@@ -2598,6 +2599,16 @@ function UsageAnalyticsPageInner() {
     rememberVisibleOptions();
     usage.setFilters(patch);
   };
+  // 顶部一行一键滚动快捷档：用量分析给常用的 24h/7d/30d，点一次直接切换，不必再进自定义弹层。
+  // 标签复用既有 usage_time_range.quick_* i18n（四语言均已存在）。
+  const usageQuickPresets = useMemo(
+    () =>
+      (['24h', '7d', '30d'] as UsageQuickRollingRange[]).map((value) => ({
+        value,
+        label: t(`usage_time_range.quick_${value}`),
+      })),
+    [t]
+  );
   const handleCopyApiKey = useCallback(
     async (copyValue: string) => {
       const copied = await copyToClipboard(copyValue);
@@ -2922,6 +2933,7 @@ function UsageAnalyticsPageInner() {
             <div className={styles.controlTimeRange}>
               <UsageTimeRangeControl
                 value={usage.filters.timeRange}
+                quickPresets={usageQuickPresets}
                 customRange={usage.filters.customRange}
                 t={t}
                 ariaLabel={t('usage_analytics.filter_time_range')}

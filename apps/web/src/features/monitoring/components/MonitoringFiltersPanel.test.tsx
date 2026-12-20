@@ -10,6 +10,14 @@ describe('MonitoringFiltersPanel time ranges', () => {
     const markup = renderToStaticMarkup(
       <MonitoringFiltersPanel
         timeRange="today"
+        quickPresets={[
+          { value: '1h', label: 'monitoring.range_1h' },
+          { value: '3h', label: 'monitoring.range_3h' },
+          { value: '24h', label: 'monitoring.range_24h' },
+          { value: '7d', label: 'monitoring.range_7d' },
+          { value: '14d', label: 'monitoring.range_14d' },
+          { value: '30d', label: 'monitoring.range_30d' },
+        ]}
         customRange={null}
         autoRefreshMs="30000"
         selectedAccount="all"
@@ -57,5 +65,16 @@ describe('MonitoringFiltersPanel time ranges', () => {
 
     expect(labelPositions.every((position) => position >= 0)).toBe(true);
     expect(labelPositions).toEqual([...labelPositions].sort((left, right) => left - right));
+
+    // hybrid 版：顶部一行一键滚动快捷档(1h/3h/24h/7d/14d/30d)应直接渲染，不必进自定义弹层。
+    const shortcutLabels = [
+      'monitoring.range_1h',
+      'monitoring.range_3h',
+      'monitoring.range_24h',
+      'monitoring.range_7d',
+      'monitoring.range_14d',
+      'monitoring.range_30d',
+    ];
+    expect(shortcutLabels.every((label) => markup.includes(`>${label}<`))).toBe(true);
   });
 });

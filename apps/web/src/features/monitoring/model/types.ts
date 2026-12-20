@@ -7,7 +7,7 @@ import type {
 import type { AuthFileItem } from '@/types/authFile';
 import type { Config } from '@/types/config';
 import type { ModelPrice } from '@/utils/usage';
-import type { UsageVisibleTimeRange } from '@/components/usage/timeRangePresets';
+import type { UsageTimeRangeValue } from '@/components/usage/timeRangePresets';
 import type { MonitoringDataTab } from '../monitoringCenterUiState';
 
 export type MonitoringChannelMeta = {
@@ -35,10 +35,11 @@ export type MonitoringAuthMeta = {
   updatedAt: string;
 };
 
-// 时间范围预设统一到共享的 UsageVisibleTimeRange（today/yesterday/this_week/this_month/custom），
+// 时间范围预设统一到共享的 hybrid 值空间（日历预设 today/yesterday/this_week/this_month/custom
+// ∪ 一键滚动快捷档 1h/3h/24h/7d/14d/30d），
 // 与分析页共用同一套 presets + UsageTimeRangeControl。原先 fork 独有的滚动档
 // (1h/3h/24h/7d/14d/30d/all) 收敛进自定义弹层的快速选择(24h/7d/30d/6m)，不再作为顶层预设。
-export type MonitoringTimeRange = UsageVisibleTimeRange;
+export type MonitoringTimeRange = UsageTimeRangeValue;
 
 export type MonitoringCustomTimeRange = {
   startMs: number;

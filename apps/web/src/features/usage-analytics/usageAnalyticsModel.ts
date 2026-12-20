@@ -23,10 +23,11 @@ import {
 import { buildMonitoringSourceDisplay } from '@/features/monitoring/model/sourceDisplay';
 import type { MonitoringAuthMeta, MonitoringChannelMeta } from '@/features/monitoring/model/types';
 import {
-  DEFAULT_VISIBLE_TIME_RANGE,
   VISIBLE_TIME_RANGES,
+  getQuickRollingRangeBounds,
   getUsageVisibleRangeBounds,
-  type UsageVisibleTimeRange,
+  isQuickRollingRange,
+  type UsageTimeRangeValue,
 } from '@/components/usage/timeRangePresets';
 import type { CredentialInfo } from '@/types/sourceInfo';
 import { formatInUtc8, getUtc8Parts } from '@/utils/datetime';
@@ -61,10 +62,10 @@ export type UsageAnalyticsTab =
   | 'credentials'
   | 'heatmap'
   | 'codexFast';
-// 统一到共享的 UsageVisibleTimeRange（today/yesterday/this_week/this_month/custom），
-// 与监控页共用同一套 presets + UsageTimeRangeControl。旧的 24h/7d/30d 滚动档收敛进
-// 自定义弹层的快速选择(24h/7d/30d/6m)。
-export type UsageAnalyticsTimeRange = UsageVisibleTimeRange;
+// 统一到共享的 hybrid 值空间（日历预设 today/yesterday/this_week/this_month/custom ∪
+// 一键滚动快捷档 1h/3h/24h/7d/14d/30d），与监控页共用同一套 presets + UsageTimeRangeControl。
+// 常用滚动档现在是顶部一行一键快捷 chip，自定义弹层仍保留 24h/7d/30d/6m 作任意区间便捷入口。
+export type UsageAnalyticsTimeRange = UsageTimeRangeValue;
 export type UsageAnalyticsGranularity = 'auto' | 'hour' | 'day';
 export type UsageAnalyticsResolvedGranularity = 'hour' | 'day';
 export type UsageAnalyticsStatus = 'all' | 'success' | 'failed';
@@ -500,7 +501,9 @@ export type UsageAnomalyAnalysis = {
 };
 
 export const USAGE_ANALYTICS_DEFAULT_FILTERS: UsageAnalyticsFiltersState = {
-  timeRange: DEFAULT_VISIBLE_TIME_RANGE,
+  // hybrid 版默认时间窗恢复为滚动 '7d'（最近 7 天），更贴合用量分析的中长期视角，不再强制
+  // 'today'；24h/7d/30d 为顶部一键快捷档，日历预设仍在 SegmentedTabs，自定义弹层可选任意区间。
+  timeRange: '7d',
   customRange: null,
   granularity: 'auto',
   model: 'all',
@@ -700,8 +703,9 @@ const getNextUsageBucketStartMs = (
   return date.getTime();
 };
 
-// 分析页时间范围计算统一到共享的 UsageVisibleTimeRange 预设，与监控页共用同一套口径。
-// custom 档沿用调用方传入的 customRange（无效/缺失返回 null）；非 custom 档委托
+// 分析页时间范围计算统一到共享的 hybrid 值空间，与监控页共用同一套口径。custom 档沿用调用方
+// 传入的 customRange（无效/缺失返回 null）；一键滚动快捷档(1h/3h/24h/7d/14d/30d)走
+// getQuickRollingRangeBounds 的滚动语义 [nowMs - N, nowMs]；其余日历预设委托
 // getUsageVisibleRangeBounds(today/yesterday/this_week/this_month)。
 export const getUsageRangeBounds = (
   filters: Pick<UsageAnalyticsFiltersState, 'timeRange' | 'customRange'>,
@@ -715,6 +719,10 @@ export const getUsageRangeBounds = (
       range.startMs < range.endMs
       ? { fromMs: range.startMs, toMs: range.endMs }
       : null;
+  }
+  if (isQuickRollingRange(filters.timeRange)) {
+    const { startMs, endMs } = getQuickRollingRangeBounds(filters.timeRange, nowMs);
+    return { fromMs: startMs, toMs: endMs };
   }
   const { startMs, endMs } = getUsageVisibleRangeBounds(filters.timeRange, nowMs);
   return { fromMs: startMs, toMs: endMs };

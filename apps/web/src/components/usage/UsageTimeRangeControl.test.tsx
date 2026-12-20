@@ -5,8 +5,8 @@ import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
-import { UsageTimeRangeControl } from './UsageTimeRangeControl';
-import type { UsageTimeRangeBounds, UsageVisibleTimeRange } from './timeRangePresets';
+import { UsageTimeRangeControl, type UsageTimeRangeQuickPreset } from './UsageTimeRangeControl';
+import type { UsageTimeRangeBounds, UsageTimeRangeValue } from './timeRangePresets';
 
 vi.mock('@/components/ui/Modal', () => ({
   Modal: ({
@@ -104,9 +104,10 @@ type Rendered = {
 };
 
 const renderControl = (props: {
-  value?: UsageVisibleTimeRange;
+  value?: UsageTimeRangeValue;
   customRange?: UsageTimeRangeBounds | null;
-  onPresetChange?: (range: UsageVisibleTimeRange) => void;
+  quickPresets?: ReadonlyArray<UsageTimeRangeQuickPreset>;
+  onPresetChange?: (range: Exclude<UsageTimeRangeValue, 'custom'>) => void;
   onCustomRangeApply?: (range: UsageTimeRangeBounds) => void;
 }): {
   root: Rendered['root'];
@@ -120,6 +121,7 @@ const renderControl = (props: {
     testRenderer = create(
       <UsageTimeRangeControl
         value={props.value ?? 'today'}
+        quickPresets={props.quickPresets}
         customRange={props.customRange ?? null}
         t={t}
         ariaLabel="range"

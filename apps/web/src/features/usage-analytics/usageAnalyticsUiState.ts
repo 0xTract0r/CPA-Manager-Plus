@@ -11,9 +11,8 @@ import {
   type UsageAnalyticsTimeRange,
 } from './usageAnalyticsModel';
 import {
+  USAGE_QUICK_ROLLING_RANGES,
   VISIBLE_TIME_RANGES,
-  getCustomQuickRangeBounds,
-  isLegacyCustomTimeRange,
 } from '@/components/usage/timeRangePresets';
 
 export const USAGE_ANALYTICS_UI_STATE_STORAGE_KEY = 'usageAnalytics.uiState';
@@ -28,7 +27,10 @@ export type UsageAnalyticsUiStatePatch = {
   filters?: Partial<UsageAnalyticsFiltersState>;
 };
 
-const TIME_RANGE_SET = new Set<UsageAnalyticsTimeRange>(VISIBLE_TIME_RANGES);
+const TIME_RANGE_SET = new Set<UsageAnalyticsTimeRange>([
+  ...VISIBLE_TIME_RANGES,
+  ...USAGE_QUICK_ROLLING_RANGES,
+]);
 const GRANULARITY_SET = new Set<UsageAnalyticsGranularity>(['auto', 'hour', 'day']);
 const STATUS_SET = new Set<UsageAnalyticsStatus>(['all', 'success', 'failed']);
 const LATENCY_SET = new Set<UsageAnalyticsLatencyFilter>(['all', '3000', '10000', '30000']);
@@ -40,12 +42,12 @@ type NormalizedTimeRange = {
   customRange: UsageAnalyticsCustomRange | null;
 };
 
-// 统一预设后：合法可见预设原样保留(custom 需配 customRange，否则回退默认)；
-// 旧滚动档(24h/7d/30d)迁移为 custom + 对应滚动边界；其余非法值回退默认。
+// hybrid 值空间：合法的日历可见预设与滚动快捷档原样保留（custom 需配 customRange，否则回退
+// 默认；滚动档不带 customRange）；其余非法值回退默认。_nowMs 保留以兼容既有签名。
 const normalizeTimeRange = (
   value: unknown,
   customRange: UsageAnalyticsCustomRange | null,
-  nowMs: number
+  _nowMs: number
 ): NormalizedTimeRange => {
   if (typeof value === 'string' && TIME_RANGE_SET.has(value as UsageAnalyticsTimeRange)) {
     const timeRange = value as UsageAnalyticsTimeRange;
@@ -55,13 +57,6 @@ const normalizeTimeRange = (
         : { timeRange: USAGE_ANALYTICS_DEFAULT_FILTERS.timeRange, customRange: null };
     }
     return { timeRange, customRange: null };
-  }
-  if (typeof value === 'string' && isLegacyCustomTimeRange(value)) {
-    const bounds = getCustomQuickRangeBounds(value, nowMs);
-    return {
-      timeRange: 'custom',
-      customRange: { startMs: bounds.startMs, endMs: bounds.endMs },
-    };
   }
   return { timeRange: USAGE_ANALYTICS_DEFAULT_FILTERS.timeRange, customRange: null };
 };
@@ -272,11 +267,9 @@ export const buildUsageAnalyticsUiStateFromSearchParams = (
     // 显式 from_ms/to_ms 是自定义范围的权威来源，忽略伴随的 time_range 标签。
     record.timeRange = 'custom';
     record.customRange = { startMs: fromMs, endMs: toMs };
-  } else if (params.has('time_range') && isLegacyCustomTimeRange(timeRangeParam)) {
-    // 旧滚动档(24h/7d/30d)迁移为 custom + 滚动边界。
-    record.timeRange = 'custom';
-    record.customRange = getCustomQuickRangeBounds(timeRangeParam, nowMs);
   } else if (params.has('time_range')) {
+    // 日历预设与滚动快捷档(1h/3h/24h/7d/14d/30d)都作为一等值原样写回，由 normalize 校验；
+    // 未知值回退默认。滚动档不带 customRange（按 nowMs 滚动计算边界）。
     record.timeRange = timeRangeParam;
     record.customRange = null;
   }

@@ -1,15 +1,16 @@
 import {
-  DEFAULT_VISIBLE_TIME_RANGE,
+  USAGE_QUICK_ROLLING_RANGES,
   VISIBLE_TIME_RANGES,
   formatDateTimeLocalInput,
   migrateLegacyUsageTimeRange,
   parseDateTimeLocalInput,
-  type UsageVisibleTimeRange,
+  type UsageTimeRangeValue,
 } from '@/components/usage/timeRangePresets';
 
 export type MonitoringDataTab = 'accounts' | 'apiKeys' | 'realtime';
-// 与分析页统一的时间范围预设（today/yesterday/this_week/this_month/custom）。
-export type MonitoringCenterTimeRange = UsageVisibleTimeRange;
+// 与分析页统一的 hybrid 时间范围值（日历预设 today/yesterday/this_week/this_month/custom
+// ∪ 一键滚动快捷档 1h/3h/24h/7d/14d/30d）。
+export type MonitoringCenterTimeRange = UsageTimeRangeValue;
 export type MonitoringCenterStatusFilter = 'all' | 'success' | 'failed';
 
 export const MONITORING_DATA_TABS: readonly MonitoringDataTab[] = [
@@ -19,9 +20,9 @@ export const MONITORING_DATA_TABS: readonly MonitoringDataTab[] = [
 ] as const;
 
 export const DEFAULT_MONITORING_DATA_TAB: MonitoringDataTab = 'accounts';
-// 统一到共享预设后，默认时间窗为 'today'（DEFAULT_VISIBLE_TIME_RANGE）。原先 fork 的
-// '24h' 默认不再是顶层预设；需要滚动 24 小时窗口时，可在自定义弹层的快速选择里选 24h。
-export const DEFAULT_MONITORING_TIME_RANGE: MonitoringCenterTimeRange = DEFAULT_VISIBLE_TIME_RANGE;
+// hybrid 版默认时间窗恢复为滚动 '24h'（最近 24 小时），不再强制 'today'；1h/3h/24h/7d/14d/30d
+// 现在是顶部一行一键快捷档，日历预设(today/yesterday/this_week/this_month)仍在 SegmentedTabs。
+export const DEFAULT_MONITORING_TIME_RANGE: MonitoringCenterTimeRange = '24h';
 export const DEFAULT_MONITORING_AUTO_REFRESH_MS = '30000';
 export const DEFAULT_MONITORING_TABLE_PAGE_SIZE = 12;
 export const DEFAULT_MONITORING_REALTIME_PAGE_SIZE = 10;
@@ -53,7 +54,10 @@ export type MonitoringCenterUiState = {
 };
 
 const TAB_SET = new Set<MonitoringDataTab>(MONITORING_DATA_TABS);
-const TIME_RANGE_SET = new Set<MonitoringCenterTimeRange>(VISIBLE_TIME_RANGES);
+const TIME_RANGE_SET = new Set<MonitoringCenterTimeRange>([
+  ...VISIBLE_TIME_RANGES,
+  ...USAGE_QUICK_ROLLING_RANGES,
+]);
 const STATUS_FILTER_SET = new Set<MonitoringCenterStatusFilter>(['all', 'success', 'failed']);
 const AUTO_REFRESH_MS_SET = new Set(['0', '5000', '10000', '30000', '60000', '300000']);
 const TABLE_PAGE_SIZE_OPTIONS = [12, 20, 50, 100] as const;

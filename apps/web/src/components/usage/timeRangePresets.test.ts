@@ -102,22 +102,33 @@ describe('timeRangePresets', () => {
 
   it('migrates legacy persisted and URL time range values', () => {
     const nowMs = new Date(2026, 7, 28, 15, 30, 0, 0).getTime();
+    // hybrid 版：1h/3h/24h/7d/14d/30d 现在是一等的顶部滚动快捷档，保留为滚动值(不带 customRange)，
+    // 不再冻结成 custom 绝对边界。
     expect(migrateLegacyUsageTimeRange('24h', nowMs)).toEqual({
-      timeRange: 'custom',
-      customRange: { startMs: nowMs - 24 * 60 * 60 * 1000, endMs: nowMs },
-    });
-    expect(migrateLegacyUsageTimeRange('7d', nowMs)).toEqual({
-      timeRange: 'custom',
-      customRange: { startMs: nowMs - 7 * 24 * 60 * 60 * 1000, endMs: nowMs },
-    });
-    expect(migrateLegacyUsageTimeRange('30d', nowMs)).toEqual({
-      timeRange: 'custom',
-      customRange: { startMs: nowMs - 30 * 24 * 60 * 60 * 1000, endMs: nowMs },
-    });
-    expect(migrateLegacyUsageTimeRange('14d', nowMs)).toEqual({
-      timeRange: 'today',
+      timeRange: '24h',
       customRange: null,
     });
+    expect(migrateLegacyUsageTimeRange('7d', nowMs)).toEqual({
+      timeRange: '7d',
+      customRange: null,
+    });
+    expect(migrateLegacyUsageTimeRange('30d', nowMs)).toEqual({
+      timeRange: '30d',
+      customRange: null,
+    });
+    expect(migrateLegacyUsageTimeRange('14d', nowMs)).toEqual({
+      timeRange: '14d',
+      customRange: null,
+    });
+    expect(migrateLegacyUsageTimeRange('1h', nowMs)).toEqual({
+      timeRange: '1h',
+      customRange: null,
+    });
+    expect(migrateLegacyUsageTimeRange('3h', nowMs)).toEqual({
+      timeRange: '3h',
+      customRange: null,
+    });
+    // 'all' 没有对应快捷档，回退到默认可见预设。
     expect(migrateLegacyUsageTimeRange('all', nowMs)).toEqual({
       timeRange: 'today',
       customRange: null,

@@ -122,8 +122,8 @@ describe('usage analytics request model', () => {
   });
 
   it('resolves time ranges and default granularity rules', () => {
-    // 统一预设后默认档改为 'today'；滚动 24h/7d/30d 收敛进自定义弹层快速选择。
-    expect(USAGE_ANALYTICS_DEFAULT_FILTERS.timeRange).toBe('today');
+    // hybrid 版默认档恢复为滚动 '7d'（最近 7 天）；24h/7d/30d 现在是顶部一键快捷档(一等滚动值)。
+    expect(USAGE_ANALYTICS_DEFAULT_FILTERS.timeRange).toBe('7d');
     const localDayStartMs = (() => {
       const date = new Date(NOW_MS);
       date.setHours(0, 0, 0, 0);
@@ -133,6 +133,22 @@ describe('usage analytics request model', () => {
       fromMs: localDayStartMs,
       toMs: NOW_MS,
     });
+    // 一键滚动快捷档：纯滚动 [nowMs - N, nowMs]，与自定义绝对边界不同。
+    expect(getUsageRangeBounds({ timeRange: '7d', customRange: null }, NOW_MS)).toEqual({
+      fromMs: NOW_MS - 7 * DAY_MS,
+      toMs: NOW_MS,
+    });
+    expect(getUsageRangeBounds({ timeRange: '30d', customRange: null }, NOW_MS)).toEqual({
+      fromMs: NOW_MS - 30 * DAY_MS,
+      toMs: NOW_MS,
+    });
+    // 24h/7d(<=7d)按小时分桶；30d(>7d)按天分桶，走 bounds 回退逻辑。
+    expect(
+      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '24h' }, NOW_MS)
+    ).toBe('hour');
+    expect(
+      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '30d' }, NOW_MS)
+    ).toBe('day');
     expect(
       resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'today' }, NOW_MS)
     ).toBe('hour');

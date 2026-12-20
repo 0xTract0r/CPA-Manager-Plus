@@ -64,9 +64,11 @@ import { MonitoringFiltersPanel } from '@/features/monitoring/components/Monitor
 import { UsageImportProgressModal } from '@/features/monitoring/components/UsageImportProgressModal';
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer';
 import { UsageCoverageWarning } from '@/components/usage/UsageCoverageWarning';
-import type {
-  UsageTimeRangeBounds,
-  UsageVisibleTimeRange,
+import {
+  USAGE_QUICK_ROLLING_RANGES,
+  type UsageQuickRollingRange,
+  type UsageTimeRangeBounds,
+  type UsageTimeRangeValue,
 } from '@/components/usage/timeRangePresets';
 import { useDatabaseMaintenance } from '@/components/common/useDatabaseMaintenance';
 import { IconInbox } from '@/components/ui/icons';
@@ -475,11 +477,20 @@ export function MonitoringCenterPage() {
       endMs: customEndMs,
     };
   }, [customEndMs, customStartMs, timeRange]);
-  // 长范围维护提示：this_month 必为长范围；this_week/custom 按实际边界跨度判断
-  // (>= DATABASE_MAINTENANCE_LONG_RANGE_MS)；today/yesterday 等短范围恒为 false。
+  // 长范围维护提示：this_month 必为长范围；明显的短窗(today/yesterday 及 1h/3h/24h 滚动档)恒
+  // 为 false；其余(this_week/custom 及 7d/14d/30d 滚动档)按实际边界跨度判断
+  // (>= DATABASE_MAINTENANCE_LONG_RANGE_MS)。
   const monitoringMaintenanceLongRange = useMemo(() => {
     if (timeRange === 'this_month') return true;
-    if (timeRange !== 'this_week' && timeRange !== 'custom') return false;
+    if (
+      timeRange === 'today' ||
+      timeRange === 'yesterday' ||
+      timeRange === '1h' ||
+      timeRange === '3h' ||
+      timeRange === '24h'
+    ) {
+      return false;
+    }
     const bounds = getRangeBounds(timeRange, Date.now(), customTimeRange);
     return Boolean(bounds && bounds.endMs - bounds.startMs >= DATABASE_MAINTENANCE_LONG_RANGE_MS);
   }, [customTimeRange, timeRange]);
@@ -1323,7 +1334,18 @@ export function MonitoringCenterPage() {
     </div>
   );
 
-  const handleTimeRangeChange = useCallback((range: UsageVisibleTimeRange) => {
+  // 顶部一行一键滚动快捷档：恢复 fork 原有的 1h/3h/24h/7d/14d/30d，点一次直接切换，不必再进
+  // 自定义弹层。标签复用既有 monitoring.range_* i18n（四语言均已存在）。
+  const monitoringQuickPresets = useMemo(
+    () =>
+      USAGE_QUICK_ROLLING_RANGES.map((value: UsageQuickRollingRange) => ({
+        value,
+        label: t(`monitoring.range_${value}`),
+      })),
+    [t]
+  );
+
+  const handleTimeRangeChange = useCallback((range: Exclude<UsageTimeRangeValue, 'custom'>) => {
     setTimeRange(range);
   }, []);
 
@@ -2304,6 +2326,7 @@ export function MonitoringCenterPage() {
 
       <MonitoringFiltersPanel
         timeRange={timeRange}
+        quickPresets={monitoringQuickPresets}
         customRange={customTimeRange}
         autoRefreshMs={autoRefreshMs}
         selectedAccount={selectedAccount}

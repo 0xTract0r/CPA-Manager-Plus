@@ -14,16 +14,27 @@ import {
   parseDateTimeLocalInput,
   validateCustomRangeInputs,
   type CustomQuickTimeRange,
+  type UsageQuickRollingRange,
   type UsageTimeRangeBounds,
+  type UsageTimeRangeValue,
   type UsageVisibleTimeRange,
 } from './timeRangePresets';
 
+// 顶部一键滚动快捷档：调用方按页面需要提供要暴露的滚动档及其已本地化的标签
+// （监控页用 monitoring.range_*，用量分析页用 usage_time_range.quick_*）。
+export type UsageTimeRangeQuickPreset = {
+  value: UsageQuickRollingRange;
+  label: string;
+};
+
 export type UsageTimeRangeControlProps = {
-  value: UsageVisibleTimeRange;
+  value: UsageTimeRangeValue;
   customRange: UsageTimeRangeBounds | null;
   t: TFunction;
   ariaLabel: string;
-  onPresetChange: (range: Exclude<UsageVisibleTimeRange, 'custom'>) => void;
+  // 顶部一行一键快捷档（滚动语义）。为空/未提供时只渲染日历预设 + 自定义，与上游行为一致。
+  quickPresets?: ReadonlyArray<UsageTimeRangeQuickPreset>;
+  onPresetChange: (range: Exclude<UsageTimeRangeValue, 'custom'>) => void;
   onCustomRangeApply: (range: UsageTimeRangeBounds) => void;
 };
 
@@ -61,6 +72,7 @@ export function UsageTimeRangeControl({
   customRange,
   t,
   ariaLabel,
+  quickPresets,
   onPresetChange,
   onCustomRangeApply,
 }: UsageTimeRangeControlProps) {
@@ -86,7 +98,7 @@ export function UsageTimeRangeControl({
   }, [customRange, modalOpen, value]);
 
   const handleRangeChange = useCallback(
-    (range: UsageVisibleTimeRange) => {
+    (range: UsageTimeRangeValue) => {
       if (range === 'custom') {
         openCustomModal();
         return;
@@ -95,6 +107,14 @@ export function UsageTimeRangeControl({
       onPresetChange(range);
     },
     [onPresetChange, openCustomModal]
+  );
+
+  const handleShortcutClick = useCallback(
+    (preset: UsageQuickRollingRange) => {
+      setModalOpen(false);
+      onPresetChange(preset);
+    },
+    [onPresetChange]
   );
 
   const handleQuickPresetClick = useCallback((preset: CustomQuickTimeRange) => {
@@ -129,16 +149,37 @@ export function UsageTimeRangeControl({
 
   return (
     <>
-      <SegmentedTabs<UsageVisibleTimeRange>
-        responsiveFullWidth={false}
-        ariaLabel={ariaLabel}
-        activeTab={value}
-        onChange={handleRangeChange}
-        items={VISIBLE_TIME_RANGES.map((range) => ({
-          id: range,
-          label: t(LABEL_KEYS[range]),
-        }))}
-      />
+      <div className={styles.control}>
+        {quickPresets && quickPresets.length > 0 ? (
+          <div className={styles.shortcutRow} role="group" aria-label={ariaLabel}>
+            {quickPresets.map((preset) => {
+              const active = value === preset.value;
+              return (
+                <Button
+                  key={preset.value}
+                  type="button"
+                  variant={active ? 'primary' : 'secondary'}
+                  size="sm"
+                  aria-pressed={active}
+                  onClick={() => handleShortcutClick(preset.value)}
+                >
+                  {preset.label}
+                </Button>
+              );
+            })}
+          </div>
+        ) : null}
+        <SegmentedTabs<UsageTimeRangeValue>
+          responsiveFullWidth={false}
+          ariaLabel={ariaLabel}
+          activeTab={value}
+          onChange={handleRangeChange}
+          items={VISIBLE_TIME_RANGES.map((range) => ({
+            id: range,
+            label: t(LABEL_KEYS[range]),
+          }))}
+        />
+      </div>
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}

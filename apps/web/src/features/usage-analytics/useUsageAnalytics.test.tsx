@@ -958,7 +958,8 @@ describe('useUsageAnalytics request orchestration', () => {
     await renderHook();
     const settledBounds = latestResult?.bounds;
     expect(settledBounds).toBeTruthy();
-    expect(latestResult?.filters.timeRange).toBe('today');
+    // hybrid 版默认时间窗为滚动 '7d'。
+    expect(latestResult?.filters.timeRange).toBe('7d');
     // 数据已对上当前范围：不提供“旧区间”，卡片直接用当前 bounds。
     expect(latestResult?.previousBounds).toBeUndefined();
     expect(latestResult?.previousTimeRange).toBeUndefined();
@@ -975,13 +976,13 @@ describe('useUsageAnalytics request orchestration', () => {
       await Promise.resolve();
     });
 
-    // 切到昨天但新数据未到：页面仍展示旧(today)数据，区间与档位都应指向旧快照。
-    // 用 yesterday 而非 this_month，保证与 today 的 bounds 恒不相同(不受当前为每月 1 号影响)。
+    // 切到昨天但新数据未到：页面仍展示旧(7d)数据，区间与档位都应指向旧快照。
+    // 用 yesterday 保证与滚动 7d 的 bounds 恒不相同。
     expect(latestResult?.filters.timeRange).toBe('yesterday');
     expect(latestResult?.isUpdating).toBe(true);
     expect(latestResult?.bounds).not.toEqual(settledBounds);
     expect(latestResult?.previousBounds).toEqual(settledBounds);
-    expect(latestResult?.previousTimeRange).toBe('today');
+    expect(latestResult?.previousTimeRange).toBe('7d');
   });
 
   it('reports isFirstLoad only before any successful data has ever arrived', async () => {

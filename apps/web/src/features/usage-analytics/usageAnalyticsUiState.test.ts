@@ -52,13 +52,24 @@ describe('usageAnalyticsUiState', () => {
     }
   });
 
-  it('uses today defaults when storage is empty', () => {
+  it('uses the rolling 7d default when storage is empty', () => {
     expect(getDefaultUsageAnalyticsUiState()).toEqual({
       activeTab: 'overview',
       filters: USAGE_ANALYTICS_DEFAULT_FILTERS,
     });
     expect(readUsageAnalyticsUiState()).toEqual(getDefaultUsageAnalyticsUiState());
-    expect(readUsageAnalyticsUiState().filters.timeRange).toBe('today');
+    // hybrid 版默认时间窗恢复为滚动 '7d'，不再强制 'today'。
+    expect(readUsageAnalyticsUiState().filters.timeRange).toBe('7d');
+  });
+
+  it('keeps rolling quick-shortcut time ranges as first-class values', () => {
+    const filters = normalizeUsageAnalyticsFilters({ timeRange: '30d' });
+    expect(filters.timeRange).toBe('30d');
+    expect(filters.customRange).toBeNull();
+    const oneHour = normalizeUsageAnalyticsFilters({ timeRange: '1h' });
+    expect(oneHour.timeRange).toBe('1h');
+    // 未知值回退默认(现为 '7d')。
+    expect(normalizeUsageAnalyticsFilters({ timeRange: 'bogus' }).timeRange).toBe('7d');
   });
 
   it('normalizes persisted filters and ignores removed fields', () => {
