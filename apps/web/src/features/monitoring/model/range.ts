@@ -1,5 +1,6 @@
 import { formatDayAxisUtc8, getUtc8Parts } from '@/utils/datetime';
 import {
+  getAllTimeRangeBounds,
   getQuickRollingRangeBounds,
   getUsageVisibleRangeBounds,
   isQuickRollingRange,
@@ -43,6 +44,10 @@ export const getRangeBounds = (
     return isValidCustomTimeRange(customRange)
       ? { startMs: customRange.startMs, endMs: customRange.endMs }
       : null;
+  }
+  if (range === 'all') {
+    // 'all'（全部时间）：[1ms, nowMs]。useMonitoringData 侧仍按 startMs>0 钳制，等价于不设下限。
+    return getAllTimeRangeBounds(nowMs);
   }
   if (isQuickRollingRange(range)) {
     return getQuickRollingRangeBounds(range, nowMs);

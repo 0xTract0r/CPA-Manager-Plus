@@ -106,7 +106,10 @@ import {
   type UsageTrendMetricKey,
 } from './usageAnalyticsModel';
 import { UsageTimeRangeControl } from '@/components/usage/UsageTimeRangeControl';
-import type { UsageQuickRollingRange } from '@/components/usage/timeRangePresets';
+import {
+  UNIFIED_TIME_RANGE_VALUES,
+  type UnifiedTimeRangeValue,
+} from '@/components/usage/timeRangePresets';
 import { useUsageAnalytics } from './useUsageAnalytics';
 import { UsageSummarySection } from './components/UsageSummaryCards';
 import {
@@ -2599,16 +2602,23 @@ function UsageAnalyticsPageInner() {
     rememberVisibleOptions();
     usage.setFilters(patch);
   };
-  // 顶部一行一键滚动快捷档：用量分析给常用的 24h/7d/30d，点一次直接切换，不必再进自定义弹层。
-  // 标签复用既有 usage_time_range.quick_* i18n（四语言均已存在）。
-  const usageQuickPresets = useMemo(
-    () =>
-      (['24h', '7d', '30d'] as UsageQuickRollingRange[]).map((value) => ({
-        value,
-        label: t(`usage_time_range.quick_${value}`),
-      })),
-    [t]
-  );
+  // 单组一行时间范围档位：24h/today/yesterday/7d/30d/all/custom，混合滚动与日历常用档。
+  // 用量分析沿用 usage_time_range.* i18n（滚动档走 quick_*，日历/all/custom 走同名键）。
+  const usageTimeRangePresets = useMemo(() => {
+    const labelKeys: Record<UnifiedTimeRangeValue, string> = {
+      '24h': 'usage_time_range.quick_24h',
+      today: 'usage_time_range.today',
+      yesterday: 'usage_time_range.yesterday',
+      '7d': 'usage_time_range.quick_7d',
+      '30d': 'usage_time_range.quick_30d',
+      all: 'usage_time_range.all',
+      custom: 'usage_time_range.custom',
+    };
+    return UNIFIED_TIME_RANGE_VALUES.map((value) => ({
+      value,
+      label: t(labelKeys[value]),
+    }));
+  }, [t]);
   const handleCopyApiKey = useCallback(
     async (copyValue: string) => {
       const copied = await copyToClipboard(copyValue);
@@ -2933,7 +2943,7 @@ function UsageAnalyticsPageInner() {
             <div className={styles.controlTimeRange}>
               <UsageTimeRangeControl
                 value={usage.filters.timeRange}
-                quickPresets={usageQuickPresets}
+                presets={usageTimeRangePresets}
                 customRange={usage.filters.customRange}
                 t={t}
                 ariaLabel={t('usage_analytics.filter_time_range')}

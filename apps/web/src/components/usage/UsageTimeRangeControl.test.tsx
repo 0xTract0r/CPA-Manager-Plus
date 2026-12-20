@@ -5,8 +5,19 @@ import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
-import { UsageTimeRangeControl, type UsageTimeRangeQuickPreset } from './UsageTimeRangeControl';
+import { UsageTimeRangeControl, type UsageTimeRangePreset } from './UsageTimeRangeControl';
 import type { UsageTimeRangeBounds, UsageTimeRangeValue } from './timeRangePresets';
+
+// 精简后的单组一行档位（滚动与日历混合的常用档），监控页/用量分析页共用同一顺序。
+const UNIFIED_PRESETS: ReadonlyArray<UsageTimeRangePreset> = [
+  { value: '24h', label: 'range.24h' },
+  { value: 'today', label: 'range.today' },
+  { value: 'yesterday', label: 'range.yesterday' },
+  { value: '7d', label: 'range.7d' },
+  { value: '30d', label: 'range.30d' },
+  { value: 'all', label: 'range.all' },
+  { value: 'custom', label: 'range.custom' },
+];
 
 vi.mock('@/components/ui/Modal', () => ({
   Modal: ({
@@ -106,7 +117,7 @@ type Rendered = {
 const renderControl = (props: {
   value?: UsageTimeRangeValue;
   customRange?: UsageTimeRangeBounds | null;
-  quickPresets?: ReadonlyArray<UsageTimeRangeQuickPreset>;
+  presets?: ReadonlyArray<UsageTimeRangePreset>;
   onPresetChange?: (range: Exclude<UsageTimeRangeValue, 'custom'>) => void;
   onCustomRangeApply?: (range: UsageTimeRangeBounds) => void;
 }): {
@@ -121,7 +132,7 @@ const renderControl = (props: {
     testRenderer = create(
       <UsageTimeRangeControl
         value={props.value ?? 'today'}
-        quickPresets={props.quickPresets}
+        presets={props.presets ?? UNIFIED_PRESETS}
         customRange={props.customRange ?? null}
         t={t}
         ariaLabel="range"
@@ -153,21 +164,23 @@ describe('UsageTimeRangeControl', () => {
     vi.useRealTimers();
   });
 
-  it('renders the five visible presets and emits preset changes directly', () => {
+  it('renders the unified single-group presets in order and emits preset changes directly', () => {
     const { root, onPresetChange } = renderControl({ value: 'today' });
     const tabs = root.findByType(SegmentedTabs);
     expect((tabs.props.items as Array<{ id: string }>).map((item) => item.id)).toEqual([
+      '24h',
       'today',
       'yesterday',
-      'this_week',
-      'this_month',
+      '7d',
+      '30d',
+      'all',
       'custom',
     ]);
 
     act(() => {
-      (tabs.props.onChange as (id: string) => void)('this_week');
+      (tabs.props.onChange as (id: string) => void)('7d');
     });
-    expect(onPresetChange).toHaveBeenCalledWith('this_week');
+    expect(onPresetChange).toHaveBeenCalledWith('7d');
     expect(findModal(root)).toHaveLength(0);
   });
 

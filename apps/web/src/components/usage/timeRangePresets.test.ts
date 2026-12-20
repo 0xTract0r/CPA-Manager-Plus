@@ -100,41 +100,28 @@ describe('timeRangePresets', () => {
     expect(validateCustomRangeInputs('2026-01-05T07:08', '2026-01-05T08:08')).toBeNull();
   });
 
-  it('migrates legacy persisted and URL time range values', () => {
+  it('migrates legacy persisted and URL time range values onto the simplified set', () => {
     const nowMs = new Date(2026, 7, 28, 15, 30, 0, 0).getTime();
-    // hybrid 版：1h/3h/24h/7d/14d/30d 现在是一等的顶部滚动快捷档，保留为滚动值(不带 customRange)，
-    // 不再冻结成 custom 绝对边界。
-    expect(migrateLegacyUsageTimeRange('24h', nowMs)).toEqual({
-      timeRange: '24h',
-      customRange: null,
-    });
-    expect(migrateLegacyUsageTimeRange('7d', nowMs)).toEqual({
-      timeRange: '7d',
-      customRange: null,
-    });
-    expect(migrateLegacyUsageTimeRange('30d', nowMs)).toEqual({
-      timeRange: '30d',
-      customRange: null,
-    });
-    expect(migrateLegacyUsageTimeRange('14d', nowMs)).toEqual({
-      timeRange: '14d',
-      customRange: null,
-    });
-    expect(migrateLegacyUsageTimeRange('1h', nowMs)).toEqual({
-      timeRange: '1h',
-      customRange: null,
-    });
-    expect(migrateLegacyUsageTimeRange('3h', nowMs)).toEqual({
-      timeRange: '3h',
-      customRange: null,
-    });
-    // 'all' 没有对应快捷档，回退到默认可见预设。
-    expect(migrateLegacyUsageTimeRange('all', nowMs)).toEqual({
+    // 保留档位原样透传（不带 customRange）。
+    expect(migrateLegacyUsageTimeRange('24h', nowMs)).toEqual({ timeRange: '24h', customRange: null });
+    expect(migrateLegacyUsageTimeRange('7d', nowMs)).toEqual({ timeRange: '7d', customRange: null });
+    expect(migrateLegacyUsageTimeRange('30d', nowMs)).toEqual({ timeRange: '30d', customRange: null });
+    expect(migrateLegacyUsageTimeRange('today', nowMs)).toEqual({
       timeRange: 'today',
       customRange: null,
     });
+    // 'all' 现在是一等档位，原样透传。
+    expect(migrateLegacyUsageTimeRange('all', nowMs)).toEqual({ timeRange: 'all', customRange: null });
+    // 已下线档位就近映射到保留档：1h/3h→24h、14d→30d、this_week→7d、this_month→30d。
+    expect(migrateLegacyUsageTimeRange('1h', nowMs)).toEqual({ timeRange: '24h', customRange: null });
+    expect(migrateLegacyUsageTimeRange('3h', nowMs)).toEqual({ timeRange: '24h', customRange: null });
+    expect(migrateLegacyUsageTimeRange('14d', nowMs)).toEqual({ timeRange: '30d', customRange: null });
     expect(migrateLegacyUsageTimeRange('this_week', nowMs)).toEqual({
-      timeRange: 'this_week',
+      timeRange: '7d',
+      customRange: null,
+    });
+    expect(migrateLegacyUsageTimeRange('this_month', nowMs)).toEqual({
+      timeRange: '30d',
       customRange: null,
     });
     expect(migrateLegacyUsageTimeRange('bogus', nowMs)).toBeNull();

@@ -24,6 +24,7 @@ import { buildMonitoringSourceDisplay } from '@/features/monitoring/model/source
 import type { MonitoringAuthMeta, MonitoringChannelMeta } from '@/features/monitoring/model/types';
 import {
   VISIBLE_TIME_RANGES,
+  getAllTimeRangeBounds,
   getQuickRollingRangeBounds,
   getUsageVisibleRangeBounds,
   isQuickRollingRange,
@@ -719,6 +720,11 @@ export const getUsageRangeBounds = (
       range.startMs < range.endMs
       ? { fromMs: range.startMs, toMs: range.endMs }
       : null;
+  }
+  if (filters.timeRange === 'all') {
+    // 'all'（全部时间）：[1ms, nowMs]。fromMs 保持有限且 > 0，满足请求层 isFiniteTimestamp/fromMs>0 校验。
+    const { startMs, endMs } = getAllTimeRangeBounds(nowMs);
+    return { fromMs: startMs, toMs: endMs };
   }
   if (isQuickRollingRange(filters.timeRange)) {
     const { startMs, endMs } = getQuickRollingRangeBounds(filters.timeRange, nowMs);

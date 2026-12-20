@@ -11,8 +11,8 @@ import {
   type UsageAnalyticsTimeRange,
 } from './usageAnalyticsModel';
 import {
-  USAGE_QUICK_ROLLING_RANGES,
-  VISIBLE_TIME_RANGES,
+  UNIFIED_TIME_RANGE_VALUES,
+  migrateLegacyUsageTimeRange,
 } from '@/components/usage/timeRangePresets';
 
 export const USAGE_ANALYTICS_UI_STATE_STORAGE_KEY = 'usageAnalytics.uiState';
@@ -27,10 +27,7 @@ export type UsageAnalyticsUiStatePatch = {
   filters?: Partial<UsageAnalyticsFiltersState>;
 };
 
-const TIME_RANGE_SET = new Set<UsageAnalyticsTimeRange>([
-  ...VISIBLE_TIME_RANGES,
-  ...USAGE_QUICK_ROLLING_RANGES,
-]);
+const TIME_RANGE_SET = new Set<UsageAnalyticsTimeRange>([...UNIFIED_TIME_RANGE_VALUES]);
 const GRANULARITY_SET = new Set<UsageAnalyticsGranularity>(['auto', 'hour', 'day']);
 const STATUS_SET = new Set<UsageAnalyticsStatus>(['all', 'success', 'failed']);
 const LATENCY_SET = new Set<UsageAnalyticsLatencyFilter>(['all', '3000', '10000', '30000']);
@@ -42,15 +39,17 @@ type NormalizedTimeRange = {
   customRange: UsageAnalyticsCustomRange | null;
 };
 
-// hybrid 值空间：合法的日历可见预设与滚动快捷档原样保留（custom 需配 customRange，否则回退
-// 默认；滚动档不带 customRange）；其余非法值回退默认。_nowMs 保留以兼容既有签名。
+// 单组值空间：合法档位（24h/today/yesterday/7d/30d/all/custom）原样保留（custom 需配 customRange，
+// 否则回退默认）；已下线档位（1h/3h/14d/this_week/this_month）先就近迁移到保留档；其余非法值回退默认。
 const normalizeTimeRange = (
   value: unknown,
   customRange: UsageAnalyticsCustomRange | null,
-  _nowMs: number
+  nowMs: number
 ): NormalizedTimeRange => {
-  if (typeof value === 'string' && TIME_RANGE_SET.has(value as UsageAnalyticsTimeRange)) {
-    const timeRange = value as UsageAnalyticsTimeRange;
+  const migrated = migrateLegacyUsageTimeRange(value, nowMs);
+  const candidate = migrated ? migrated.timeRange : value;
+  if (typeof candidate === 'string' && TIME_RANGE_SET.has(candidate as UsageAnalyticsTimeRange)) {
+    const timeRange = candidate as UsageAnalyticsTimeRange;
     if (timeRange === 'custom') {
       return customRange
         ? { timeRange, customRange }

@@ -1823,6 +1823,7 @@ const MONITORING_SUMMARY_RANGE_LABEL_KEYS: Record<MonitoringTimeRange, string> =
   '7d': 'monitoring.range_7d',
   '14d': 'monitoring.range_14d',
   '30d': 'monitoring.range_30d',
+  all: 'monitoring.range_all',
   today: 'monitoring.range_today',
   yesterday: 'monitoring.range_yesterday',
   this_week: 'usage_time_range.this_week',

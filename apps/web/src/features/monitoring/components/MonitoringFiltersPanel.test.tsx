@@ -6,17 +6,18 @@ import { MonitoringFiltersPanel } from './MonitoringFiltersPanel';
 const t = ((key: string) => key) as TFunction;
 
 describe('MonitoringFiltersPanel time ranges', () => {
-  it('renders the shared unified time-range presets in order via UsageTimeRangeControl', () => {
+  it('renders the shared unified single-group presets in order via UsageTimeRangeControl', () => {
     const markup = renderToStaticMarkup(
       <MonitoringFiltersPanel
-        timeRange="today"
-        quickPresets={[
-          { value: '1h', label: 'monitoring.range_1h' },
-          { value: '3h', label: 'monitoring.range_3h' },
+        timeRange="24h"
+        presets={[
           { value: '24h', label: 'monitoring.range_24h' },
+          { value: 'today', label: 'monitoring.range_today' },
+          { value: 'yesterday', label: 'monitoring.range_yesterday' },
           { value: '7d', label: 'monitoring.range_7d' },
-          { value: '14d', label: 'monitoring.range_14d' },
           { value: '30d', label: 'monitoring.range_30d' },
+          { value: 'all', label: 'monitoring.range_all' },
+          { value: 'custom', label: 'monitoring.range_custom' },
         ]}
         customRange={null}
         autoRefreshMs="30000"
@@ -53,28 +54,27 @@ describe('MonitoringFiltersPanel time ranges', () => {
       />
     );
 
-    // The unified control exposes exactly five visible presets, today-first, custom-last.
+    // 精简后：单组一行 7 档，顺序为 24h/today/yesterday/7d/30d/all/custom（滚动与日历混合）。
     const rangeLabels = [
-      'usage_time_range.today',
-      'usage_time_range.yesterday',
-      'usage_time_range.this_week',
-      'usage_time_range.this_month',
-      'usage_time_range.custom',
+      'monitoring.range_24h',
+      'monitoring.range_today',
+      'monitoring.range_yesterday',
+      'monitoring.range_7d',
+      'monitoring.range_30d',
+      'monitoring.range_all',
+      'monitoring.range_custom',
     ];
     const labelPositions = rangeLabels.map((label) => markup.indexOf(`>${label}<`));
 
     expect(labelPositions.every((position) => position >= 0)).toBe(true);
     expect(labelPositions).toEqual([...labelPositions].sort((left, right) => left - right));
 
-    // hybrid 版：顶部一行一键滚动快捷档(1h/3h/24h/7d/14d/30d)应直接渲染，不必进自定义弹层。
-    const shortcutLabels = [
+    // 精简后不再有「最近 1/3 小时」「最近 14 天」等已下线快捷档。
+    const removedLabels = [
       'monitoring.range_1h',
       'monitoring.range_3h',
-      'monitoring.range_24h',
-      'monitoring.range_7d',
       'monitoring.range_14d',
-      'monitoring.range_30d',
     ];
-    expect(shortcutLabels.every((label) => markup.includes(`>${label}<`))).toBe(true);
+    expect(removedLabels.some((label) => markup.includes(`>${label}<`))).toBe(false);
   });
 });

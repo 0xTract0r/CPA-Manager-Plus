@@ -7,23 +7,20 @@ import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import styles from './UsageTimeRangeControl.module.scss';
 import {
   CUSTOM_QUICK_TIME_RANGES,
-  VISIBLE_TIME_RANGES,
   formatDateTimeLocalInput,
   getCustomQuickRangeBounds,
   getLocalDayStartMs,
   parseDateTimeLocalInput,
   validateCustomRangeInputs,
   type CustomQuickTimeRange,
-  type UsageQuickRollingRange,
   type UsageTimeRangeBounds,
   type UsageTimeRangeValue,
-  type UsageVisibleTimeRange,
 } from './timeRangePresets';
 
-// 顶部一键滚动快捷档：调用方按页面需要提供要暴露的滚动档及其已本地化的标签
-// （监控页用 monitoring.range_*，用量分析页用 usage_time_range.quick_*）。
-export type UsageTimeRangeQuickPreset = {
-  value: UsageQuickRollingRange;
+// 单组一行的时间范围档位（滚动与日历混合的常用档）：调用方按页面提供有序的 value+已本地化
+// label 列表（含 'custom'），控件整行渲染为一个 SegmentedTabs，不再拆成「滚动一行 + 日历一行」。
+export type UsageTimeRangePreset = {
+  value: UsageTimeRangeValue;
   label: string;
 };
 
@@ -32,18 +29,10 @@ export type UsageTimeRangeControlProps = {
   customRange: UsageTimeRangeBounds | null;
   t: TFunction;
   ariaLabel: string;
-  // 顶部一行一键快捷档（滚动语义）。为空/未提供时只渲染日历预设 + 自定义，与上游行为一致。
-  quickPresets?: ReadonlyArray<UsageTimeRangeQuickPreset>;
+  // 有序的单组档位（滚动/日历混合 + 'custom'），由调用方本地化好标签。'custom' 点击打开弹层。
+  presets: ReadonlyArray<UsageTimeRangePreset>;
   onPresetChange: (range: Exclude<UsageTimeRangeValue, 'custom'>) => void;
   onCustomRangeApply: (range: UsageTimeRangeBounds) => void;
-};
-
-const LABEL_KEYS: Record<UsageVisibleTimeRange, string> = {
-  today: 'usage_time_range.today',
-  yesterday: 'usage_time_range.yesterday',
-  this_week: 'usage_time_range.this_week',
-  this_month: 'usage_time_range.this_month',
-  custom: 'usage_time_range.custom',
 };
 
 const QUICK_LABEL_KEYS: Record<CustomQuickTimeRange, string> = {
@@ -72,7 +61,7 @@ export function UsageTimeRangeControl({
   customRange,
   t,
   ariaLabel,
-  quickPresets,
+  presets,
   onPresetChange,
   onCustomRangeApply,
 }: UsageTimeRangeControlProps) {
@@ -109,14 +98,6 @@ export function UsageTimeRangeControl({
     [onPresetChange, openCustomModal]
   );
 
-  const handleShortcutClick = useCallback(
-    (preset: UsageQuickRollingRange) => {
-      setModalOpen(false);
-      onPresetChange(preset);
-    },
-    [onPresetChange]
-  );
-
   const handleQuickPresetClick = useCallback((preset: CustomQuickTimeRange) => {
     const bounds = getCustomQuickRangeBounds(preset, Date.now());
     setDraftStartInput(formatDateTimeLocalInput(bounds.startMs));
@@ -150,33 +131,14 @@ export function UsageTimeRangeControl({
   return (
     <>
       <div className={styles.control}>
-        {quickPresets && quickPresets.length > 0 ? (
-          <div className={styles.shortcutRow} role="group" aria-label={ariaLabel}>
-            {quickPresets.map((preset) => {
-              const active = value === preset.value;
-              return (
-                <Button
-                  key={preset.value}
-                  type="button"
-                  variant={active ? 'primary' : 'secondary'}
-                  size="sm"
-                  aria-pressed={active}
-                  onClick={() => handleShortcutClick(preset.value)}
-                >
-                  {preset.label}
-                </Button>
-              );
-            })}
-          </div>
-        ) : null}
         <SegmentedTabs<UsageTimeRangeValue>
           responsiveFullWidth={false}
           ariaLabel={ariaLabel}
           activeTab={value}
           onChange={handleRangeChange}
-          items={VISIBLE_TIME_RANGES.map((range) => ({
-            id: range,
-            label: t(LABEL_KEYS[range]),
+          items={presets.map((preset) => ({
+            id: preset.value,
+            label: preset.label,
           }))}
         />
       </div>

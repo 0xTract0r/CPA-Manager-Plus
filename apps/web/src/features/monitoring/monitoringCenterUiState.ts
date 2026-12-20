@@ -1,6 +1,5 @@
 import {
-  USAGE_QUICK_ROLLING_RANGES,
-  VISIBLE_TIME_RANGES,
+  UNIFIED_TIME_RANGE_VALUES,
   formatDateTimeLocalInput,
   migrateLegacyUsageTimeRange,
   parseDateTimeLocalInput,
@@ -8,8 +7,8 @@ import {
 } from '@/components/usage/timeRangePresets';
 
 export type MonitoringDataTab = 'accounts' | 'apiKeys' | 'realtime';
-// 与分析页统一的 hybrid 时间范围值（日历预设 today/yesterday/this_week/this_month/custom
-// ∪ 一键滚动快捷档 1h/3h/24h/7d/14d/30d）。
+// 与分析页统一的单组时间范围值（24h/today/yesterday/7d/30d/all/custom）。类型仍用 UsageTimeRangeValue
+// 超集以兼容历史持久化值，运行期有效集合由 UNIFIED_TIME_RANGE_VALUES 限定。
 export type MonitoringCenterTimeRange = UsageTimeRangeValue;
 export type MonitoringCenterStatusFilter = 'all' | 'success' | 'failed';
 
@@ -20,8 +19,7 @@ export const MONITORING_DATA_TABS: readonly MonitoringDataTab[] = [
 ] as const;
 
 export const DEFAULT_MONITORING_DATA_TAB: MonitoringDataTab = 'accounts';
-// hybrid 版默认时间窗恢复为滚动 '24h'（最近 24 小时），不再强制 'today'；1h/3h/24h/7d/14d/30d
-// 现在是顶部一行一键快捷档，日历预设(today/yesterday/this_week/this_month)仍在 SegmentedTabs。
+// 监控页默认时间窗为滚动 '24h'（最近 24 小时）；单组档位为 24h/today/yesterday/7d/30d/all/custom。
 export const DEFAULT_MONITORING_TIME_RANGE: MonitoringCenterTimeRange = '24h';
 export const DEFAULT_MONITORING_AUTO_REFRESH_MS = '30000';
 export const DEFAULT_MONITORING_TABLE_PAGE_SIZE = 12;
@@ -54,10 +52,7 @@ export type MonitoringCenterUiState = {
 };
 
 const TAB_SET = new Set<MonitoringDataTab>(MONITORING_DATA_TABS);
-const TIME_RANGE_SET = new Set<MonitoringCenterTimeRange>([
-  ...VISIBLE_TIME_RANGES,
-  ...USAGE_QUICK_ROLLING_RANGES,
-]);
+const TIME_RANGE_SET = new Set<MonitoringCenterTimeRange>([...UNIFIED_TIME_RANGE_VALUES]);
 const STATUS_FILTER_SET = new Set<MonitoringCenterStatusFilter>(['all', 'success', 'failed']);
 const AUTO_REFRESH_MS_SET = new Set(['0', '5000', '10000', '30000', '60000', '300000']);
 const TABLE_PAGE_SIZE_OPTIONS = [12, 20, 50, 100] as const;

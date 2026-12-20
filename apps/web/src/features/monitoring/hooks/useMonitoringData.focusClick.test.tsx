@@ -200,7 +200,7 @@ const renderNotice = (state: UseMonitoringDataReturn['accountFocusState']) =>
   renderToStaticMarkup(
     <MonitoringFiltersPanel
       timeRange="today"
-      quickPresets={[]}
+      presets={[]}
       customRange={null}
       autoRefreshMs="30000"
       selectedAccount="x"

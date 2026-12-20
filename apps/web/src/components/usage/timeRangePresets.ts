@@ -135,9 +135,10 @@ export type UsageQuickRollingRange = '1h' | '3h' | '24h' | '7d' | '14d' | '30d';
 
 export const USAGE_QUICK_ROLLING_RANGES = ['1h', '3h', '24h', '7d', '14d', '30d'] as const;
 
-// 控件对外暴露的「可选时间范围值」= 日历可见预设 ∪ 一键滚动快捷档。日历预设走
-// SegmentedTabs，滚动档走顶部 chip；两者互斥高亮，共享同一个 value。
-export type UsageTimeRangeValue = UsageVisibleTimeRange | UsageQuickRollingRange;
+// 控件对外暴露的「可选时间范围值」= 日历可见预设 ∪ 一键滚动快捷档 ∪ 'all'（全部时间）。
+// 这是类型层的「超集」：历史持久化/URL 可能出现 1h/3h/14d/this_week/this_month 等值，边界
+// 计算仍能处理；但实际展示给用户的档位由下方 UNIFIED_TIME_RANGE_VALUES（精简后的单组 7 档）决定。
+export type UsageTimeRangeValue = UsageVisibleTimeRange | UsageQuickRollingRange | 'all';
 
 const QUICK_ROLLING_RANGE_SET: ReadonlySet<string> = new Set(USAGE_QUICK_ROLLING_RANGES);
 
@@ -145,7 +146,36 @@ export const isQuickRollingRange = (value: unknown): value is UsageQuickRollingR
   typeof value === 'string' && QUICK_ROLLING_RANGE_SET.has(value);
 
 export const isUsageTimeRangeValue = (value: unknown): value is UsageTimeRangeValue =>
-  isVisibleTimeRange(value) || isQuickRollingRange(value);
+  isVisibleTimeRange(value) || isQuickRollingRange(value) || value === 'all';
+
+// 精简后的统一时间范围档位：监控页/用量分析页原先是「顶部一行滚动快捷档 + 一行日历预设」
+// 两组共 8~11 档，过载。现收敛为单组一行、滚动与日历混合的常用档（约 7 档），监控页与用量
+// 分析页共用同一顺序，仅默认档不同（监控页 24h、用量页 7d）。去掉 1h/3h/14d/this_week/
+// this_month，恢复 'all'（全部时间）为一等档位。
+export const UNIFIED_TIME_RANGE_VALUES = [
+  '24h',
+  'today',
+  'yesterday',
+  '7d',
+  '30d',
+  'all',
+  'custom',
+] as const;
+
+export type UnifiedTimeRangeValue = (typeof UNIFIED_TIME_RANGE_VALUES)[number];
+
+const UNIFIED_TIME_RANGE_SET: ReadonlySet<string> = new Set(UNIFIED_TIME_RANGE_VALUES);
+
+export const isUnifiedTimeRangeValue = (value: unknown): value is UnifiedTimeRangeValue =>
+  typeof value === 'string' && UNIFIED_TIME_RANGE_SET.has(value);
+
+// 'all'（全部时间）的边界：起点固定为 1ms（epoch 之后，保证有限且 > 0，兼容监控页 startMs>0
+// 钳制与用量分析页请求层 isFiniteTimestamp/fromMs>0 的前置校验），终点为 nowMs。等价于「不设
+// 下限」，但避免 -Infinity 破坏 JSON 请求体或被请求层直接丢弃。
+export const getAllTimeRangeBounds = (nowMs: number): UsageTimeRangeBounds => ({
+  startMs: 1,
+  endMs: nowMs,
+});
 
 // 滚动快捷档的边界：[nowMs - N, nowMs]。调用方按数据刷新时间戳传入 nowMs，保证同一次
 // 渲染内所有时间计算基于同一锚点、可测试、可重放。
@@ -187,25 +217,32 @@ export type LegacyUsageTimeRangeMigration = {
   customRange: UsageTimeRangeBounds | null;
 };
 
+// 已下线档位 → 精简后保留档位的就近映射。精简把 1h/3h/14d/this_week/this_month 移出展示，
+// 持久化/URL 里的旧值不该直接回退到默认，而是映射到语义最接近的保留档，避免用户的选择被粗暴清零。
+const REMOVED_TIME_RANGE_ALIASES: Record<string, UnifiedTimeRangeValue> = {
+  '1h': '24h',
+  '3h': '24h',
+  '14d': '30d',
+  this_week: '7d',
+  this_month: '30d',
+};
+
 /**
- * Migrates persisted or URL time range values onto the hybrid control's value space.
- * Calendar visible presets stay as-is; the rolling presets `1h`/`3h`/`24h`/`7d`/`14d`/`30d`
- * are now first-class top-row shortcuts (kept as rolling values, not frozen `custom`);
- * the old monitoring `all` preset has no shortcut and collapses to the default visible range.
+ * Migrates persisted or URL time range values onto the simplified single-group value space
+ * (`24h`/`today`/`yesterday`/`7d`/`30d`/`all`/`custom`). Retired presets map to the nearest
+ * kept preset (`1h`/`3h`→`24h`, `14d`→`30d`, `this_week`→`7d`, `this_month`→`30d`); `all` is
+ * now first-class. Unknown values return `null` so the caller falls back to its own default.
  * `nowMs` is retained for signature stability and future rolling migrations.
  */
 export const migrateLegacyUsageTimeRange = (
   value: unknown,
   _nowMs: number
 ): LegacyUsageTimeRangeMigration | null => {
-  if (isVisibleTimeRange(value)) {
+  if (isUnifiedTimeRangeValue(value)) {
     return { timeRange: value, customRange: null };
   }
-  if (isQuickRollingRange(value)) {
-    return { timeRange: value, customRange: null };
-  }
-  if (value === 'all') {
-    return { timeRange: DEFAULT_VISIBLE_TIME_RANGE, customRange: null };
+  if (typeof value === 'string' && value in REMOVED_TIME_RANGE_ALIASES) {
+    return { timeRange: REMOVED_TIME_RANGE_ALIASES[value], customRange: null };
   }
   return null;
 };

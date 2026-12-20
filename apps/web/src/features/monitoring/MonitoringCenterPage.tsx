@@ -65,8 +65,7 @@ import { UsageImportProgressModal } from '@/features/monitoring/components/Usage
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer';
 import { UsageCoverageWarning } from '@/components/usage/UsageCoverageWarning';
 import {
-  USAGE_QUICK_ROLLING_RANGES,
-  type UsageQuickRollingRange,
+  UNIFIED_TIME_RANGE_VALUES,
   type UsageTimeRangeBounds,
   type UsageTimeRangeValue,
 } from '@/components/usage/timeRangePresets';
@@ -1334,11 +1333,11 @@ export function MonitoringCenterPage() {
     </div>
   );
 
-  // 顶部一行一键滚动快捷档：恢复 fork 原有的 1h/3h/24h/7d/14d/30d，点一次直接切换，不必再进
-  // 自定义弹层。标签复用既有 monitoring.range_* i18n（四语言均已存在）。
-  const monitoringQuickPresets = useMemo(
+  // 单组一行时间范围档位：24h/today/yesterday/7d/30d/all/custom，混合滚动与日历常用档。
+  // 标签复用既有 monitoring.range_* i18n（四语言均已存在，含 range_all/range_custom）。
+  const monitoringTimeRangePresets = useMemo(
     () =>
-      USAGE_QUICK_ROLLING_RANGES.map((value: UsageQuickRollingRange) => ({
+      UNIFIED_TIME_RANGE_VALUES.map((value) => ({
         value,
         label: t(`monitoring.range_${value}`),
       })),
@@ -2326,7 +2325,7 @@ export function MonitoringCenterPage() {
 
       <MonitoringFiltersPanel
         timeRange={timeRange}
-        quickPresets={monitoringQuickPresets}
+        presets={monitoringTimeRangePresets}
         customRange={customTimeRange}
         autoRefreshMs={autoRefreshMs}
         selectedAccount={selectedAccount}

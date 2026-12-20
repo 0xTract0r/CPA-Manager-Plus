@@ -62,12 +62,15 @@ describe('usageAnalyticsUiState', () => {
     expect(readUsageAnalyticsUiState().filters.timeRange).toBe('7d');
   });
 
-  it('keeps rolling quick-shortcut time ranges as first-class values', () => {
+  it('keeps unified time ranges and migrates removed ones to the nearest kept preset', () => {
     const filters = normalizeUsageAnalyticsFilters({ timeRange: '30d' });
     expect(filters.timeRange).toBe('30d');
     expect(filters.customRange).toBeNull();
-    const oneHour = normalizeUsageAnalyticsFilters({ timeRange: '1h' });
-    expect(oneHour.timeRange).toBe('1h');
+    expect(normalizeUsageAnalyticsFilters({ timeRange: 'all' }).timeRange).toBe('all');
+    // 已下线档位就近迁移：1h/3h→24h、14d→30d、this_week→7d、this_month→30d。
+    expect(normalizeUsageAnalyticsFilters({ timeRange: '1h' }).timeRange).toBe('24h');
+    expect(normalizeUsageAnalyticsFilters({ timeRange: 'this_week' }).timeRange).toBe('7d');
+    expect(normalizeUsageAnalyticsFilters({ timeRange: 'this_month' }).timeRange).toBe('30d');
     // 未知值回退默认(现为 '7d')。
     expect(normalizeUsageAnalyticsFilters({ timeRange: 'bogus' }).timeRange).toBe('7d');
   });
@@ -138,7 +141,7 @@ describe('usageAnalyticsUiState', () => {
     writeUsageAnalyticsUiState({
       filters: {
         ...USAGE_ANALYTICS_DEFAULT_FILTERS,
-        timeRange: 'this_week',
+        timeRange: '30d',
         model: 'gpt-4o',
         cacheStatus: 'miss',
       },
@@ -148,7 +151,7 @@ describe('usageAnalyticsUiState', () => {
       activeTab: 'overview',
       filters: {
         ...USAGE_ANALYTICS_DEFAULT_FILTERS,
-        timeRange: 'this_week',
+        timeRange: '30d',
         model: 'gpt-4o',
         cacheStatus: 'miss',
       },
@@ -157,7 +160,7 @@ describe('usageAnalyticsUiState', () => {
       activeTab: 'overview',
       filters: {
         ...USAGE_ANALYTICS_DEFAULT_FILTERS,
-        timeRange: 'this_week',
+        timeRange: '30d',
         model: 'gpt-4o',
         cacheStatus: 'miss',
       },

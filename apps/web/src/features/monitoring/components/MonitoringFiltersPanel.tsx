@@ -10,7 +10,7 @@ import {
 import { MonitoringPanel } from '@/features/monitoring/components/MonitoringPanel';
 import {
   UsageTimeRangeControl,
-  type UsageTimeRangeQuickPreset,
+  type UsageTimeRangePreset,
 } from '@/components/usage/UsageTimeRangeControl';
 import type {
   UsageTimeRangeBounds,
@@ -21,8 +21,8 @@ import styles from '../MonitoringCenterPage.module.scss';
 
 type MonitoringFiltersPanelProps = {
   timeRange: UsageTimeRangeValue;
-  // 顶部一行一键滚动快捷档（1h/3h/24h/7d/14d/30d），已在上层本地化好标签。
-  quickPresets: ReadonlyArray<UsageTimeRangeQuickPreset>;
+  // 单组一行时间范围档位（24h/today/yesterday/7d/30d/all/custom），已在上层本地化好标签。
+  presets: ReadonlyArray<UsageTimeRangePreset>;
   // 当前自定义范围边界，传给共享的 UsageTimeRangeControl 以便复现弹层内的开始/结束时间。
   customRange: MonitoringCustomTimeRange | null;
   autoRefreshMs: string;
@@ -80,7 +80,7 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
 
 export function MonitoringFiltersPanel({
   timeRange,
-  quickPresets,
+  presets,
   customRange,
   autoRefreshMs,
   selectedAccount,
@@ -131,7 +131,7 @@ export function MonitoringFiltersPanel({
         <div className={styles.controlTimeRange}>
           <UsageTimeRangeControl
             value={timeRange}
-            quickPresets={quickPresets}
+            presets={presets}
             customRange={customRange}
             t={t}
             ariaLabel={t('monitoring.filter_time_range')}

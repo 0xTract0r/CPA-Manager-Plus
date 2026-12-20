@@ -69,13 +69,15 @@ describe('monitoringCenterUiState', () => {
   });
 
   it('normalizes persisted filter fields', () => {
-    // hybrid 版：滚动快捷档(1h/3h/24h/7d/14d/30d)是一等值原样保留；日历预设也原样保留；
-    // 非法值回退默认(现为 '24h')。
+    // 精简版：单组档位(24h/today/yesterday/7d/30d/all/custom)原样保留；已下线档位就近迁移
+    // (1h/3h→24h、14d→30d、this_week→7d、this_month→30d)；非法值回退默认(现为 '24h')。
     expect(normalizeMonitoringTimeRange('30d')).toBe('30d');
-    expect(normalizeMonitoringTimeRange('1h')).toBe('1h');
     expect(normalizeMonitoringTimeRange('24h')).toBe('24h');
-    expect(normalizeMonitoringTimeRange('this_month')).toBe('this_month');
+    expect(normalizeMonitoringTimeRange('all')).toBe('all');
     expect(normalizeMonitoringTimeRange('yesterday')).toBe('yesterday');
+    expect(normalizeMonitoringTimeRange('1h')).toBe('24h');
+    expect(normalizeMonitoringTimeRange('this_month')).toBe('30d');
+    expect(normalizeMonitoringTimeRange('this_week')).toBe('7d');
     expect(normalizeMonitoringTimeRange('bad')).toBe(DEFAULT_MONITORING_TIME_RANGE);
     expect(DEFAULT_MONITORING_TIME_RANGE).toBe('24h');
     expect(normalizeMonitoringStatusFilter('failed')).toBe('failed');
