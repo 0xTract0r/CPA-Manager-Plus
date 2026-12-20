@@ -5,6 +5,7 @@ import { IconCheck, IconInfo, IconCopy } from '@/components/ui/icons';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
 import type { UsageMaintenanceStatus } from '@/services/api/usageService';
 import { useNotificationStore } from '@/stores';
+import { copyToClipboard } from '@/utils/clipboard';
 import { formatDateTime, formatFileSize } from '@/utils/format';
 import { resolveProgressPercent } from './usageMaintenanceModel';
 import styles from './UsageMaintenanceCapabilityViews.module.scss';
@@ -66,20 +67,16 @@ export function UsageMaintenanceAdvancedView({
         : COMPACT_BINARY_COMMAND;
 
   const handleCopyFiles = async () => {
-    try {
-      if (!navigator.clipboard?.writeText) return;
-      await navigator.clipboard.writeText(BACKUP_FILES.join(' '));
-      setCopiedFiles(true);
-      showNotification(
-        t('usage_maintenance.advanced_copied_file_list', {
-          defaultValue: 'Backup file names copied.',
-        }),
-        'success'
-      );
-      setTimeout(() => setCopiedFiles(false), 2000);
-    } catch {
-      // ignore
-    }
+    const copied = await copyToClipboard(BACKUP_FILES.join(' '));
+    if (!copied) return;
+    setCopiedFiles(true);
+    showNotification(
+      t('usage_maintenance.advanced_copied_file_list', {
+        defaultValue: 'Backup file names copied.',
+      }),
+      'success'
+    );
+    setTimeout(() => setCopiedFiles(false), 2000);
   };
 
   return (

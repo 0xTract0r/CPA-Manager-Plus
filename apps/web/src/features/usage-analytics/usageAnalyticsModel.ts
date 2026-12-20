@@ -22,7 +22,12 @@ import {
 } from '@/features/monitoring/model/apiKeys';
 import { buildMonitoringSourceDisplay } from '@/features/monitoring/model/sourceDisplay';
 import type { MonitoringAuthMeta, MonitoringChannelMeta } from '@/features/monitoring/model/types';
-import { getRangeBounds as getSharedRangeBounds } from '@/shared/model/timeRange';
+import {
+  DEFAULT_VISIBLE_TIME_RANGE,
+  VISIBLE_TIME_RANGES,
+  getUsageVisibleRangeBounds,
+  type UsageVisibleTimeRange,
+} from '@/components/usage/timeRangePresets';
 import type { CredentialInfo } from '@/types/sourceInfo';
 import { formatInUtc8, getUtc8Parts } from '@/utils/datetime';
 import { buildSourceInfoMap } from '@/utils/sourceResolver';
@@ -56,7 +61,10 @@ export type UsageAnalyticsTab =
   | 'credentials'
   | 'heatmap'
   | 'codexFast';
-export type UsageAnalyticsTimeRange = '24h' | 'today' | 'yesterday' | '7d' | '30d' | 'custom';
+// 统一到共享的 UsageVisibleTimeRange（today/yesterday/this_week/this_month/custom），
+// 与监控页共用同一套 presets + UsageTimeRangeControl。旧的 24h/7d/30d 滚动档收敛进
+// 自定义弹层的快速选择(24h/7d/30d/6m)。
+export type UsageAnalyticsTimeRange = UsageVisibleTimeRange;
 export type UsageAnalyticsGranularity = 'auto' | 'hour' | 'day';
 export type UsageAnalyticsResolvedGranularity = 'hour' | 'day';
 export type UsageAnalyticsStatus = 'all' | 'success' | 'failed';
@@ -492,7 +500,7 @@ export type UsageAnomalyAnalysis = {
 };
 
 export const USAGE_ANALYTICS_DEFAULT_FILTERS: UsageAnalyticsFiltersState = {
-  timeRange: '24h',
+  timeRange: DEFAULT_VISIBLE_TIME_RANGE,
   customRange: null,
   granularity: 'auto',
   model: 'all',
@@ -517,14 +525,7 @@ export const USAGE_ANALYTICS_TABS: UsageAnalyticsTab[] = [
   'codexFast',
 ];
 
-export const USAGE_TIME_RANGES: UsageAnalyticsTimeRange[] = [
-  '24h',
-  'today',
-  'yesterday',
-  '7d',
-  '30d',
-  'custom',
-];
+export const USAGE_TIME_RANGES: UsageAnalyticsTimeRange[] = [...VISIBLE_TIME_RANGES];
 
 export const USAGE_METRICS: UsageMetricDefinition[] = [
   {
@@ -699,18 +700,25 @@ const getNextUsageBucketStartMs = (
   return date.getTime();
 };
 
-// 分析页时间范围计算委托给 shared/model/timeRange，与监控页共用同一套口径。
-// 分析页此前的 24h/today/yesterday/7d/30d 语义（滚动窗口 vs 自然日锚定）与共享模块
-// 完全一致，迁移不改变任何已发布档位的计算结果或视觉表现；'7d' 仍是未知/兜底档位。
+// 分析页时间范围计算统一到共享的 UsageVisibleTimeRange 预设，与监控页共用同一套口径。
+// custom 档沿用调用方传入的 customRange（无效/缺失返回 null）；非 custom 档委托
+// getUsageVisibleRangeBounds(today/yesterday/this_week/this_month)。
 export const getUsageRangeBounds = (
   filters: Pick<UsageAnalyticsFiltersState, 'timeRange' | 'customRange'>,
   nowMs: number
-) =>
-  getSharedRangeBounds({
-    preset: filters.timeRange === 'custom' ? 'custom' : filters.timeRange || '7d',
-    nowMs,
-    customRange: filters.customRange,
-  });
+): UsageAnalyticsRangeBounds | null => {
+  if (filters.timeRange === 'custom') {
+    const range = filters.customRange;
+    return range &&
+      Number.isFinite(range.startMs) &&
+      Number.isFinite(range.endMs) &&
+      range.startMs < range.endMs
+      ? { fromMs: range.startMs, toMs: range.endMs }
+      : null;
+  }
+  const { startMs, endMs } = getUsageVisibleRangeBounds(filters.timeRange, nowMs);
+  return { fromMs: startMs, toMs: endMs };
+};
 
 // Rolling ranges change their exact timestamps on refresh, but the visible query
 // scope remains the same until the user changes filters. Calendar-day ranges
@@ -722,6 +730,8 @@ export const getUsagePresentationRangeScopeKey = (
   switch (filters.timeRange) {
     case 'today':
     case 'yesterday':
+    case 'this_week':
+    case 'this_month':
       return `${filters.timeRange}:${bounds?.fromMs ?? 'unavailable'}`;
     case 'custom':
       return `custom:${bounds?.fromMs ?? 'unavailable'}:${bounds?.toMs ?? 'unavailable'}`;
@@ -738,15 +748,14 @@ export const resolveUsageGranularity = (
     return filters.granularity;
   }
 
-  if (filters.timeRange === '30d') return 'day';
   if (
-    filters.timeRange === '24h' ||
     filters.timeRange === 'today' ||
     filters.timeRange === 'yesterday' ||
-    filters.timeRange === '7d'
+    filters.timeRange === 'this_week'
   ) {
     return 'hour';
   }
+  if (filters.timeRange === 'this_month') return 'day';
 
   const bounds = getUsageRangeBounds(filters, nowMs);
   if (!bounds) return 'hour';

@@ -69,7 +69,9 @@ describe('monitoringCenterUiState', () => {
   });
 
   it('normalizes persisted filter fields', () => {
-    expect(normalizeMonitoringTimeRange('30d')).toBe('30d');
+    // 统一预设后，旧滚动档 '30d' 迁移为 'custom'；this_month 等新预设原样保留。
+    expect(normalizeMonitoringTimeRange('30d')).toBe('custom');
+    expect(normalizeMonitoringTimeRange('this_month')).toBe('this_month');
     expect(normalizeMonitoringTimeRange('yesterday')).toBe('yesterday');
     expect(normalizeMonitoringTimeRange('bad')).toBe(DEFAULT_MONITORING_TIME_RANGE);
     expect(normalizeMonitoringStatusFilter('failed')).toBe('failed');

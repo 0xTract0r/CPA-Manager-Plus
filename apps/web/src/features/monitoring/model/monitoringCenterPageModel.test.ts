@@ -510,54 +510,70 @@ describe('monitoringCenterPageModel filter options', () => {
 });
 
 describe('formatMonitoringSummaryScopeText', () => {
-  const buildLocaleT = (locale: Record<string, string>) =>
+  // 统一时间范围后，部分预设文案走 usage_time_range.* 命名空间（this_week/this_month），
+  // 故改为按点号路径从完整 locale 对象递归取值，兼容 monitoring.* 与 usage_time_range.*。
+  const buildLocaleT = (locale: Record<string, unknown>) =>
     ((key: string, options?: Record<string, unknown>) => {
-      const rawKey = key.startsWith('monitoring.') ? key.slice('monitoring.'.length) : key;
-      let value = locale[rawKey] ?? key;
+      let value: unknown = locale;
+      for (const part of key.split('.')) {
+        value =
+          value && typeof value === 'object'
+            ? (value as Record<string, unknown>)[part]
+            : undefined;
+      }
+      let text = typeof value === 'string' ? value : key;
       Object.entries(options ?? {}).forEach(([name, replacement]) => {
-        value = value.replace(`{{${name}}}`, String(replacement));
+        text = text.replace(`{{${name}}}`, String(replacement));
       });
-      return value;
+      return text;
     }) as TFunction;
 
   it('states the currently selected time window unambiguously so "today" is never mistaken for a longer range', () => {
-    expect(formatMonitoringSummaryScopeText('today', buildLocaleT(en.monitoring))).toBe(
+    expect(formatMonitoringSummaryScopeText('today', buildLocaleT(en))).toBe(
       'Current stats window: Today'
     );
-    expect(formatMonitoringSummaryScopeText('7d', buildLocaleT(en.monitoring))).toBe(
-      'Current stats window: Last 7 Days'
+    expect(formatMonitoringSummaryScopeText('this_month', buildLocaleT(en))).toBe(
+      'Current stats window: This Month'
     );
-    expect(formatMonitoringSummaryScopeText('today', buildLocaleT(zhCN.monitoring))).toBe(
+    expect(formatMonitoringSummaryScopeText('today', buildLocaleT(zhCN))).toBe(
       '当前统计范围：今天'
     );
-    expect(formatMonitoringSummaryScopeText('7d', buildLocaleT(zhCN.monitoring))).toBe(
-      '当前统计范围：最近 7 天'
+    expect(formatMonitoringSummaryScopeText('this_month', buildLocaleT(zhCN))).toBe(
+      '当前统计范围：本月'
     );
-    expect(formatMonitoringSummaryScopeText('today', buildLocaleT(zhTW.monitoring))).toBe(
+    expect(formatMonitoringSummaryScopeText('today', buildLocaleT(zhTW))).toBe(
       '目前統計範圍：今天'
     );
   });
 
   it('reflects every supported time range option', () => {
-    const localeT = buildLocaleT(zhCN.monitoring);
-    expect(formatMonitoringSummaryScopeText('14d', localeT)).toBe('当前统计范围：最近 14 天');
-    expect(formatMonitoringSummaryScopeText('30d', localeT)).toBe('当前统计范围：最近 30 天');
-    expect(formatMonitoringSummaryScopeText('all', localeT)).toBe('当前统计范围：全部');
+    const localeT = buildLocaleT(zhCN);
+    expect(formatMonitoringSummaryScopeText('today', localeT)).toBe('当前统计范围：今天');
+    expect(formatMonitoringSummaryScopeText('yesterday', localeT)).toBe('当前统计范围：昨天');
+    expect(formatMonitoringSummaryScopeText('this_week', localeT)).toBe('当前统计范围：本周');
+    expect(formatMonitoringSummaryScopeText('this_month', localeT)).toBe('当前统计范围：本月');
     // 没有描述符(如旧持久化状态只存了 timeRange='custom')时回退到笼统"自定义"文案，
     // 保持向后兼容。
     expect(formatMonitoringSummaryScopeText('custom', localeT)).toBe('当前统计范围：自定义');
   });
 
-  it('covers the new relative and calendar-day presets added by the time-range redesign', () => {
-    const localeT = buildLocaleT(zhCN.monitoring);
-    expect(formatMonitoringSummaryScopeText('1h', localeT)).toBe('当前统计范围：最近 1 小时');
-    expect(formatMonitoringSummaryScopeText('3h', localeT)).toBe('当前统计范围：最近 3 小时');
-    expect(formatMonitoringSummaryScopeText('24h', localeT)).toBe('当前统计范围：最近 24 小时');
-    expect(formatMonitoringSummaryScopeText('yesterday', localeT)).toBe('当前统计范围：昨天');
+  it('covers the shared calendar-day presets added by the unified time-range control', () => {
+    expect(formatMonitoringSummaryScopeText('this_week', buildLocaleT(en))).toBe(
+      'Current stats window: This Week'
+    );
+    expect(formatMonitoringSummaryScopeText('this_week', buildLocaleT(zhTW))).toBe(
+      '目前統計範圍：本週'
+    );
+    expect(formatMonitoringSummaryScopeText('this_month', buildLocaleT(zhTW))).toBe(
+      '目前統計範圍：本月'
+    );
+    expect(formatMonitoringSummaryScopeText('yesterday', buildLocaleT(zhTW))).toBe(
+      '目前統計範圍：昨天'
+    );
   });
 
   it('shows the actual selected custom range instead of the generic "custom" label once a descriptor is recorded', () => {
-    const localeT = buildLocaleT(zhCN.monitoring);
+    const localeT = buildLocaleT(zhCN);
     expect(
       formatMonitoringSummaryScopeText('custom', localeT, { mode: 'days', days: 20 }, 'zh-CN')
     ).toBe('当前统计范围：最近 20 天');
@@ -580,7 +596,7 @@ describe('formatMonitoringSummaryScopeText', () => {
   });
 
   it('formats a compact custom-range label for the segmented control tab, distinct from the full caption', () => {
-    const localeT = buildLocaleT(zhCN.monitoring);
+    const localeT = buildLocaleT(zhCN);
     expect(formatMonitoringCustomRangeCompactLabel(null, 'zh-CN', localeT)).toBe('自定义');
     expect(
       formatMonitoringCustomRangeCompactLabel({ mode: 'days', days: 20 }, 'zh-CN', localeT)

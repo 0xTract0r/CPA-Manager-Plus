@@ -1283,6 +1283,12 @@
   gap: 10px;
 }
 
+// 时间范围行包裹共享的 UsageTimeRangeControl（内部为 SegmentedTabs，已内置横向滚动兜底）。
+.controlTimeRange {
+  min-width: 0;
+  max-width: 100%;
+}
+
 // v4：时间行不再是独立的 .timeRangeRow 容器 + 一组独立 pill，而是直接复用
 // masthead 已有的 .segmentedControl 连体分段模块(见文件顶部定义)，本身已内置
 // overflow-x:auto 横向滚动兜底与单行强制(nowrap)，此处无需再重复一套滚动样式。

@@ -647,11 +647,15 @@ describe('buildRangeFilteredRows', () => {
       }),
     ];
 
-    expect(buildRangeFilteredRows(rows, 'all', null, 'team b', '').map((row) => row.id)).toEqual([
-      'hash-b',
-    ]);
+    // 统一预设后没有 'all' 无界档；用一个覆盖全部测试行时间戳的 custom 范围等价替代。
+    const unboundedRange = { startMs: 0, endMs: Date.parse('2100-01-01T00:00:00.000Z') };
     expect(
-      buildRangeFilteredRows(rows, 'all', null, 'unmatched raw key', 'hash-a').map((row) => row.id)
+      buildRangeFilteredRows(rows, 'custom', unboundedRange, 'team b', '').map((row) => row.id)
+    ).toEqual(['hash-b']);
+    expect(
+      buildRangeFilteredRows(rows, 'custom', unboundedRange, 'unmatched raw key', 'hash-a').map(
+        (row) => row.id
+      )
     ).toEqual(['hash-a']);
   });
 
@@ -811,7 +815,7 @@ describe('buildMonitoringEventsScopeKey', () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
     // 第一次刷新：[now - 24h, now]
     const first = buildMonitoringEventsScopeKey(
-      '24h',
+      'today',
       { startMs: nowMs - DAY_MS, endMs: nowMs },
       '',
       '',
@@ -821,7 +825,7 @@ describe('buildMonitoringEventsScopeKey', () => {
     // 30s 后自动刷新：startMs 与 endMs 各前移 30000ms（滚动窗漂移）
     const driftedNowMs = nowMs + 30_000;
     const second = buildMonitoringEventsScopeKey(
-      '24h',
+      'today',
       { startMs: driftedNowMs - DAY_MS, endMs: driftedNowMs },
       '',
       '',
@@ -832,20 +836,20 @@ describe('buildMonitoringEventsScopeKey', () => {
     expect(second).toBe(first);
   });
 
-  // 防回归：切换档位(24h → 7d)时 scopeKey 仍必须变化，触发正常 stale/refetch。
+  // 防回归：切换档位(today → this_week)时 scopeKey 仍必须变化，触发正常 stale/refetch。
   it('changes the scope key when the preset changes', () => {
     const nowMs = 1_768_759_000_000;
     const DAY_MS = 24 * 60 * 60 * 1000;
-    const twentyFourHour = buildMonitoringEventsScopeKey(
-      '24h',
+    const daily = buildMonitoringEventsScopeKey(
+      'today',
       { startMs: nowMs - DAY_MS, endMs: nowMs },
       '',
       '',
       {},
       'hour'
     );
-    const sevenDay = buildMonitoringEventsScopeKey(
-      '7d',
+    const weekly = buildMonitoringEventsScopeKey(
+      'this_week',
       { startMs: nowMs - 7 * DAY_MS, endMs: nowMs },
       '',
       '',
@@ -853,7 +857,7 @@ describe('buildMonitoringEventsScopeKey', () => {
       'day'
     );
 
-    expect(sevenDay).not.toBe(twentyFourHour);
+    expect(weekly).not.toBe(daily);
   });
 
   it('keeps custom ranges tied to the explicit end time', () => {
@@ -1112,7 +1116,7 @@ describe('monitoring realtime table stability across 30s auto-refresh', () => {
     const baseNowMs = 1_768_759_000_000;
     const buildScopeAt = (nowMs: number) =>
       buildMonitoringEventsScopeKey(
-        '24h',
+        'today',
         { startMs: nowMs - DAY_MS, endMs: nowMs },
         '',
         '',
@@ -1158,7 +1162,7 @@ describe('monitoring realtime table stability across 30s auto-refresh', () => {
   it('updates the realtime rows to newly fetched data under a stable scope key', () => {
     const baseNowMs = 1_768_759_000_000;
     const persistedScopeKey = buildMonitoringEventsScopeKey(
-      '24h',
+      'today',
       { startMs: baseNowMs - DAY_MS, endMs: baseNowMs },
       '',
       '',
@@ -1176,7 +1180,7 @@ describe('monitoring realtime table stability across 30s auto-refresh', () => {
     // 30s 后自动刷新拿到新数据：scopeKey 稳定，computed 带新行。
     const refreshedNowMs = baseNowMs + REFRESH_INTERVAL_MS;
     const currentScopeKey = buildMonitoringEventsScopeKey(
-      '24h',
+      'today',
       { startMs: refreshedNowMs - DAY_MS, endMs: refreshedNowMs },
       '',
       '',

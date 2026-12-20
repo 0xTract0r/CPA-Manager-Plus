@@ -75,8 +75,9 @@ import {
 export type StatusFilter = 'all' | 'success' | 'failed';
 
 // 自定义时间范围描述符：记录用户在 自定义弹层 里实际选择的方式(N小时/N天/日期范围)，
-// 供"当前统计范围"caption 与时间行"自定义"段展示实际所选范围，而不是笼统的"自定义"文案。
-// 仅描述"如何得到这个范围"，不参与范围计算本身(计算仍由 shared/model/timeRange 负责)。
+// 供"当前统计范围"caption 展示实际所选范围，而不是笼统的"自定义"文案。统一时间范围控件后，
+// 共享控件只回传绝对边界，故新选择恒为 'range' 模式；hours/days 模式仅用于兼容旧持久化状态。
+// 仅描述"如何得到这个范围"，不参与范围计算本身(计算由 components/usage/timeRangePresets 负责)。
 export type MonitoringCustomRangeDescriptor =
   | { mode: 'hours'; hours: number }
   | { mode: 'days'; days: number }
@@ -1816,15 +1817,10 @@ export const formatAccountOverviewScopeText = (
 // 默认时间窗是 "today"，用户容易把"今天"数据误当成更长参考窗口(如 7 天)导致数字对不上。
 // 在总计卡片区域标注当前生效的时间窗简称(与 chip 上文案一致，如"今天"/"7 天"），消除歧义。
 const MONITORING_SUMMARY_RANGE_LABEL_KEYS: Record<MonitoringTimeRange, string> = {
-  '1h': 'monitoring.range_1h',
-  '3h': 'monitoring.range_3h',
-  '24h': 'monitoring.range_24h',
   today: 'monitoring.range_today',
   yesterday: 'monitoring.range_yesterday',
-  '7d': 'monitoring.range_7d',
-  '14d': 'monitoring.range_14d',
-  '30d': 'monitoring.range_30d',
-  all: 'monitoring.range_all',
+  this_week: 'usage_time_range.this_week',
+  this_month: 'usage_time_range.this_month',
   custom: 'monitoring.range_custom',
 };
 

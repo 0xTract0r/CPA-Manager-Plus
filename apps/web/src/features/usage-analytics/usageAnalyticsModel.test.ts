@@ -97,13 +97,15 @@ describe('usage analytics request model', () => {
     ).not.toContain('api_key_hash');
   });
 
-  it('keeps rolling-range presentation stable on refresh but separates new calendar days', () => {
-    const rollingFilters = { timeRange: '24h' as const, customRange: null };
-    const firstRolling = getUsageRangeBounds(rollingFilters, NOW_MS);
-    const nextRolling = getUsageRangeBounds(rollingFilters, NOW_MS + 60_000);
-    expect(nextRolling).not.toEqual(firstRolling);
-    expect(getUsagePresentationRangeScopeKey(rollingFilters, nextRolling)).toBe(
-      getUsagePresentationRangeScopeKey(rollingFilters, firstRolling)
+  it('keeps period-range presentation stable on refresh but separates new calendar days', () => {
+    // 统一预设后用 this_week 替代旧的滚动 24h：窗口终点随刷新前移(bounds 变)，但 scopeKey 只纳入
+    // 周起点(fromMs)，同一周内刷新保持稳定——与旧"滚动档刷新 scopeKey 不变"验证同一性质。
+    const periodFilters = { timeRange: 'this_week' as const, customRange: null };
+    const firstPeriod = getUsageRangeBounds(periodFilters, NOW_MS);
+    const nextPeriod = getUsageRangeBounds(periodFilters, NOW_MS + 60_000);
+    expect(nextPeriod).not.toEqual(firstPeriod);
+    expect(getUsagePresentationRangeScopeKey(periodFilters, nextPeriod)).toBe(
+      getUsagePresentationRangeScopeKey(periodFilters, firstPeriod)
     );
 
     const todayFilters = { timeRange: 'today' as const, customRange: null };
@@ -120,19 +122,25 @@ describe('usage analytics request model', () => {
   });
 
   it('resolves time ranges and default granularity rules', () => {
-    expect(USAGE_ANALYTICS_DEFAULT_FILTERS.timeRange).toBe('24h');
-    expect(getUsageRangeBounds({ timeRange: '24h', customRange: null }, NOW_MS)).toEqual({
-      fromMs: NOW_MS - DAY_MS,
+    // 统一预设后默认档改为 'today'；滚动 24h/7d/30d 收敛进自定义弹层快速选择。
+    expect(USAGE_ANALYTICS_DEFAULT_FILTERS.timeRange).toBe('today');
+    const localDayStartMs = (() => {
+      const date = new Date(NOW_MS);
+      date.setHours(0, 0, 0, 0);
+      return date.getTime();
+    })();
+    expect(getUsageRangeBounds({ timeRange: 'today', customRange: null }, NOW_MS)).toEqual({
+      fromMs: localDayStartMs,
       toMs: NOW_MS,
     });
     expect(
-      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '24h' }, NOW_MS)
+      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'today' }, NOW_MS)
     ).toBe('hour');
     expect(
-      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '7d' }, NOW_MS)
+      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'this_week' }, NOW_MS)
     ).toBe('hour');
     expect(
-      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '30d' }, NOW_MS)
+      resolveUsageGranularity({ ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'this_month' }, NOW_MS)
     ).toBe('day');
     expect(
       resolveUsageGranularity(

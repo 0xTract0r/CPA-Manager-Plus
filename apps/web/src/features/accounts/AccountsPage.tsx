@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/Input';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
+import { MultiSelect } from '@/components/ui/MultiSelect';
 import { SegmentedTabs, type SegmentedTabItem } from '@/components/ui/SegmentedTabs';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import {
@@ -116,7 +117,7 @@ import {
   filterAccountRows,
   getHandledAccountInspectionResultKeys,
   getPlanOptionLabel,
-  getPlanOptionValue,
+  getPlanOptionValues,
   getPlanOptions,
   getProviderOptions,
   isAccountCodexStatusFilter,
@@ -4367,26 +4368,25 @@ export function AccountsPage() {
   );
   const providerOptions = useMemo(() => getProviderOptions(rows), [rows]);
   const planOptions = useMemo(() => getPlanOptions(rows, t), [rows, t]);
-  const planFilterValue = useMemo(
-    () => getPlanOptionValue(rows, planFilter, t),
+  const planFilterValues = useMemo(
+    () => getPlanOptionValues(rows, planFilter, t),
     [planFilter, rows, t]
   );
   const effectivePlanOptions = useMemo(() => {
-    if (
-      planFilterValue === 'all' ||
-      planOptions.some((option) => option.value === planFilterValue)
-    ) {
+    if (planFilterValues.length === 0) {
       return planOptions;
     }
 
-    return [
-      ...planOptions,
-      {
-        value: planFilterValue,
-        label: getPlanOptionLabel(rows, planFilterValue, t),
-      },
-    ];
-  }, [planFilterValue, planOptions, rows, t]);
+    const knownValues = new Set(planOptions.map((option) => option.value));
+    const missingOptions = planFilterValues
+      .filter((value) => !knownValues.has(value))
+      .map((value) => ({
+        value,
+        label: getPlanOptionLabel(rows, value, t),
+      }));
+
+    return missingOptions.length === 0 ? planOptions : [...planOptions, ...missingOptions];
+  }, [planFilterValues, planOptions, rows, t]);
   const recommendations = useMemo(
     () => buildAccountRecommendations(rows, requestEvidenceBySelectionKey),
     [requestEvidenceBySelectionKey, rows]
@@ -4400,7 +4400,7 @@ export function AccountsPage() {
       filterAccountRows(rows, {
         provider: providerFilter,
         status: statusFilter,
-        plan: planFilterValue,
+        plan: planFilterValues,
         quotaBand: quotaBandFilter,
         search,
         codexStatusBySelectionKey,
@@ -4411,7 +4411,7 @@ export function AccountsPage() {
     [
       actionCandidatesByRowKey,
       codexStatusBySelectionKey,
-      planFilterValue,
+      planFilterValues,
       providerFilter,
       quotaCooldownsByRowKey,
       quotaBandFilter,
@@ -7830,14 +7830,16 @@ export function AccountsPage() {
           ? t('accounts.metric_unconfirmed')
           : t(`accounts.status_${statusFilter}`);
   const selectedPlanFilterLabel =
-    planFilter === 'all' ? t('accounts.plan_all') : getPlanOptionLabel(rows, planFilter, t);
+    planFilterValues.length === 0
+      ? t('accounts.plan_all')
+      : planFilterValues.map((value) => getPlanOptionLabel(rows, value, t)).join(', ');
   const selectedQuotaFilterLabel =
     quotaBandFilter === 'all' ? t('accounts.quota_all') : t(`accounts.quota_${quotaBandFilter}`);
   const selectedOperationalFilterLabel = t(`accounts.operational_${effectiveOperationalFilter}`);
   const activeMobileFilterCount = [
     statusFilter !== 'all',
     effectiveOperationalFilter !== 'all',
-    planFilter !== 'all',
+    planFilterValues.length > 0,
     quotaBandFilter !== 'all',
     accountSort.key !== 'default',
   ].filter(Boolean).length;
@@ -7847,7 +7849,7 @@ export function AccountsPage() {
       : [
           statusFilter !== 'all' ? selectedStatusFilterLabel : null,
           effectiveOperationalFilter !== 'all' ? selectedOperationalFilterLabel : null,
-          planFilter !== 'all' ? selectedPlanFilterLabel : null,
+          planFilterValues.length > 0 ? selectedPlanFilterLabel : null,
           quotaBandFilter !== 'all' ? selectedQuotaFilterLabel : null,
           accountSort.key !== 'default' ? selectedAccountSortLabel : null,
         ]
@@ -7893,7 +7895,7 @@ export function AccountsPage() {
   const resetAccountFilters = () => {
     setStatusFilter('all');
     setOperationalFilter('all');
-    setPlanFilter('all');
+    setPlanFilter([]);
     setQuotaBandFilter('all');
     setAccountSort({ key: 'default', direction: 'desc' });
     setPage(1);
@@ -8144,10 +8146,12 @@ export function AccountsPage() {
         />
       </div>
       <div className={styles.filterField}>
-        <Select
-          value={planFilterValue}
-          options={[{ value: 'all', label: t('accounts.plan_all') }, ...effectivePlanOptions]}
+        <MultiSelect
+          values={planFilterValues}
+          options={effectivePlanOptions}
           onChange={setPlanFilter}
+          allLabel={t('accounts.plan_all')}
+          clearLabel={t('accounts.plan_filter_clear')}
           ariaLabel={t('accounts.plan_filter')}
           triggerClassName={styles.toolbarSelectTrigger}
         />

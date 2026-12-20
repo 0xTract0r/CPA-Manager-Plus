@@ -45,6 +45,7 @@ import {
 } from '@/services/api/usageService';
 import { useAuthStore, useNotificationStore } from '@/stores';
 import { usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
+import { copyToClipboard } from '@/utils/clipboard';
 import { formatDateTime, formatFileSize } from '@/utils/format';
 import {
   archiveHistoryFilterStatus,
@@ -1526,16 +1527,15 @@ export function UsageMaintenancePage() {
 
   const copyCompactCommand = useCallback(
     async (customCommand?: string) => {
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
-        await navigator.clipboard.writeText(customCommand || COMPACT_DOCKER_COMPOSE_COMMAND);
+      const copied = await copyToClipboard(customCommand || COMPACT_DOCKER_COMPOSE_COMMAND);
+      if (copied) {
         showNotification(
           t('usage_maintenance.advanced_copy_success', {
             defaultValue: 'Offline compact command copied.',
           }),
           'success'
         );
-      } catch {
+      } else {
         showNotification(
           t('usage_maintenance.advanced_copy_failed', {
             defaultValue:

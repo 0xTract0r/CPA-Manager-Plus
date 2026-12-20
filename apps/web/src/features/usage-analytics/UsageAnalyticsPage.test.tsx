@@ -557,14 +557,14 @@ describe('UsageAnalyticsPage', () => {
       return createRankRow({ id: model, label: model, model, estimatedCost: 10 - index });
     });
     const filters = { ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'custom' };
-    // 刷新中：页面仍展示 30 天旧数据，卡片必须标旧区间与旧档位，而不是新选的自定义区间。
+    // 刷新中：页面仍展示旧(本月)数据，卡片必须标旧区间与旧档位，而不是新选的自定义区间。
     mocks.usageState = createUsageState({
       activeTab: 'models',
       modelRows,
       bounds,
       filters,
       previousBounds,
-      previousTimeRange: '30d',
+      previousTimeRange: 'this_month',
     });
     const renderer = renderPage();
     const costCard = () =>
@@ -581,7 +581,7 @@ describe('UsageAnalyticsPage', () => {
         ?.findAllByType('time')
         .map((node) => node.props.dateTime);
     expect(displayedBounds()).toEqual(['2026-11-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
-    expect(getText(costCard()!)).toContain('usage_analytics.range_30d');
+    expect(getText(costCard()!)).toContain('usage_time_range.this_month');
     expect(costRows()).toHaveLength(8);
     expect(costRows()?.[5].props.title).toContain('gpt-6.3-astra $5.00 9.09%');
 
@@ -589,7 +589,7 @@ describe('UsageAnalyticsPage', () => {
     mocks.usageState = createUsageState({ activeTab: 'models', modelRows, bounds, filters });
     act(() => renderer.update(<UsageAnalyticsPage />));
     expect(displayedBounds()).toEqual(['2026-12-12T00:00:00.000Z', '2026-12-15T00:00:00.000Z']);
-    expect(getText(costCard()!)).not.toContain('usage_analytics.range_');
+    expect(getText(costCard()!)).not.toContain('usage_time_range.');
 
     const showAll = costCard()?.findByType('button');
     if (!showAll) throw new Error('Cost share expansion button not found');
@@ -609,7 +609,7 @@ describe('UsageAnalyticsPage', () => {
     mocks.usageState = createUsageState({
       activeTab: 'models',
       modelRows: [createRankRow({ estimatedCost: 0 })],
-      filters: { ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: '7d' },
+      filters: { ...USAGE_ANALYTICS_DEFAULT_FILTERS, timeRange: 'this_week' },
     });
     const renderer = renderPage();
     const heading = renderer.root
@@ -617,7 +617,7 @@ describe('UsageAnalyticsPage', () => {
       .find((node) => getText(node) === 'usage_analytics.cost_share_title');
     const card = heading?.parent?.parent?.parent;
     if (!card) throw new Error('Cost share card not found');
-    expect(getText(card)).toContain('usage_analytics.range_7d');
+    expect(getText(card)).toContain('usage_time_range.this_week');
     expect(card.findAllByType('time')).toHaveLength(2);
     expect(card.findAllByType('button')).toHaveLength(0);
     expect(card.findAll((node) => Boolean(node.props.title))).toHaveLength(0);
@@ -1698,9 +1698,10 @@ describe('UsageAnalyticsPage', () => {
     mocks.usageState = usageState;
     const renderer = renderPage();
 
-    clickHostButton(findHostButtonByText(renderer, 'usage_analytics.range_24h'));
+    // 统一后的时间范围控件：点击非当前预设(默认 today → 选 yesterday)应回传该预设。
+    clickHostButton(findHostButtonByText(renderer, 'usage_time_range.yesterday'));
 
-    expect(usageState.setFilters).toHaveBeenCalledWith({ timeRange: '24h' });
+    expect(usageState.setFilters).toHaveBeenCalledWith({ timeRange: 'yesterday' });
   });
 
   it('keeps the removed page header and export action out of the page shell', () => {

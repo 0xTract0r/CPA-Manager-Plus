@@ -6752,6 +6752,7 @@
     "operational_automation": "待处理自动化",
     "operational_recovered": "已恢复但仍禁用",
     "plan_filter": "套餐筛选",
+    "plan_filter_clear": "恢复全部套餐",
     "quota_filter": "额度筛选",
     "view_mode_table": "表格",
     "view_mode_grid": "卡片",
@@ -7524,5 +7525,21 @@
       "ultra": "Ultra",
       "ultra_lite": "Ultra Lite"
     }
+  },
+  "usage_time_range": {
+    "today": "今天",
+    "yesterday": "昨天",
+    "this_week": "本周",
+    "this_month": "本月",
+    "custom": "自定义",
+    "quick_section": "快速选择范围",
+    "quick_24h": "最近 24 小时",
+    "quick_7d": "最近 7 天",
+    "quick_30d": "最近 30 天",
+    "quick_6m": "最近 6 个月",
+    "start_label": "开始时间",
+    "end_label": "结束时间",
+    "error_required": "请选择开始和结束时间。",
+    "error_invalid": "结束时间必须晚于开始时间。"
   }
 }

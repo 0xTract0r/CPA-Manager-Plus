@@ -60,11 +60,14 @@ import {
 import { MonitoringDataPanel } from '@/features/monitoring/components/MonitoringDataPanel';
 import { MonitoringActionBar } from '@/features/monitoring/components/MonitoringActionBar';
 import { MonitoringDatabaseMaintenanceHint } from '@/features/monitoring/components/MonitoringDatabaseMaintenanceHint';
-import { MonitoringCustomRangeModal } from '@/features/monitoring/components/MonitoringCustomRangeModal';
 import { MonitoringFiltersPanel } from '@/features/monitoring/components/MonitoringFiltersPanel';
 import { UsageImportProgressModal } from '@/features/monitoring/components/UsageImportProgressModal';
 import { usePageTransitionLayer } from '@/components/common/PageTransitionLayer';
 import { UsageCoverageWarning } from '@/components/usage/UsageCoverageWarning';
+import type {
+  UsageTimeRangeBounds,
+  UsageVisibleTimeRange,
+} from '@/components/usage/timeRangePresets';
 import { useDatabaseMaintenance } from '@/components/common/useDatabaseMaintenance';
 import { IconInbox } from '@/components/ui/icons';
 import {
@@ -114,7 +117,6 @@ import {
   deriveMonitoringKpiLoadingState,
   formatAccountOverviewScopeText,
   formatDateTimeLocalValue,
-  formatMonitoringCustomRangeCompactLabel,
   formatMonitoringSummaryScopeText,
   getCurrentInputValue,
   getTodayStartInputValue,
@@ -281,12 +283,6 @@ export function MonitoringCenterPage() {
   const [customEndInput, setCustomEndInput] = useState(
     () => initialMonitoringCenterUiState.current.customEndInput || getCurrentInputValue()
   );
-  const [customDraftStartInput, setCustomDraftStartInput] = useState(
-    () => initialMonitoringCenterUiState.current.customStartInput || getTodayStartInputValue()
-  );
-  const [customDraftEndInput, setCustomDraftEndInput] = useState(
-    () => initialMonitoringCenterUiState.current.customEndInput || getCurrentInputValue()
-  );
   const [searchInput, setSearchInput] = useState(
     () => initialMonitoringCenterUiState.current.searchInput
   );
@@ -367,7 +363,6 @@ export function MonitoringCenterPage() {
   const [expandedAccounts, setExpandedAccounts] = useState<Record<string, boolean>>({});
   const [expandedApiKeys, setExpandedApiKeys] = useState<Record<string, boolean>>({});
   const [focusedAccountId, setFocusedAccountId] = useState<string | null>(null);
-  const [isCustomRangeModalOpen, setIsCustomRangeModalOpen] = useState(false);
   // 记录用户在 自定义弹层 里实际选择的方式(N小时/N天/日期范围)，供"当前统计范围"caption
   // 与时间行"自定义"段还原实际所选范围，而不是笼统展示"自定义"。刷新页面后没有描述符
   // (旧持久化状态只存了 timeRange='custom')时，两处都回退到笼统文案，不报错、不空白。
@@ -466,30 +461,12 @@ export function MonitoringCenterPage() {
     [customStartInput]
   );
   const customEndMs = useMemo(() => parseDateTimeLocalValue(customEndInput), [customEndInput]);
-  const customDraftStartMs = useMemo(
-    () => parseDateTimeLocalValue(customDraftStartInput),
-    [customDraftStartInput]
-  );
-  const customDraftEndMs = useMemo(
-    () => parseDateTimeLocalValue(customDraftEndInput),
-    [customDraftEndInput]
-  );
-  const customTimeRangeError = useMemo(() => {
-    if (timeRange !== 'custom') return '';
-    if (customStartMs === null || customEndMs === null) {
-      return t('monitoring.custom_range_required');
-    }
-    if (customStartMs > customEndMs) {
-      return t('monitoring.custom_range_invalid');
-    }
-    return '';
-  }, [customEndMs, customStartMs, t, timeRange]);
   const customTimeRange = useMemo<MonitoringCustomTimeRange | null>(() => {
     if (
       timeRange !== 'custom' ||
-      customTimeRangeError ||
       customStartMs === null ||
-      customEndMs === null
+      customEndMs === null ||
+      customStartMs >= customEndMs
     ) {
       return null;
     }
@@ -497,24 +474,15 @@ export function MonitoringCenterPage() {
       startMs: customStartMs,
       endMs: customEndMs,
     };
-  }, [customEndMs, customStartMs, customTimeRangeError, timeRange]);
-  const monitoringMaintenanceLongRange =
-    timeRange === '7d' ||
-    timeRange === '14d' ||
-    timeRange === '30d' ||
-    timeRange === 'all' ||
-    (timeRange === 'custom' &&
-      customTimeRange !== null &&
-      customTimeRange.endMs - customTimeRange.startMs >= DATABASE_MAINTENANCE_LONG_RANGE_MS);
-  const customDraftTimeRangeError = useMemo(() => {
-    if (customDraftStartMs === null || customDraftEndMs === null) {
-      return t('monitoring.custom_range_required');
-    }
-    if (customDraftStartMs > customDraftEndMs) {
-      return t('monitoring.custom_range_invalid');
-    }
-    return '';
-  }, [customDraftEndMs, customDraftStartMs, t]);
+  }, [customEndMs, customStartMs, timeRange]);
+  // 长范围维护提示：this_month 必为长范围；this_week/custom 按实际边界跨度判断
+  // (>= DATABASE_MAINTENANCE_LONG_RANGE_MS)；today/yesterday 等短范围恒为 false。
+  const monitoringMaintenanceLongRange = useMemo(() => {
+    if (timeRange === 'this_month') return true;
+    if (timeRange !== 'this_week' && timeRange !== 'custom') return false;
+    const bounds = getRangeBounds(timeRange, Date.now(), customTimeRange);
+    return Boolean(bounds && bounds.endMs - bounds.startMs >= DATABASE_MAINTENANCE_LONG_RANGE_MS);
+  }, [customTimeRange, timeRange]);
 
   const {
     loading: usageLoading,
@@ -1011,17 +979,6 @@ export function MonitoringCenterPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [customRangeDescriptor, i18n.language, t, timeRange, timeZone]
   );
-  // 时间行"自定义"段的紧凑标签：仅在真的处于 custom 档时用描述符还原实际选择，
-  // 其余快捷档下 timeRange !== 'custom'，回退到笼统的"自定义"文案(段本身不高亮)。
-  const customRangeCompactLabel = useMemo(
-    () =>
-      timeRange === 'custom'
-        ? formatMonitoringCustomRangeCompactLabel(customRangeDescriptor, i18n.language, t)
-        : t('monitoring.range_custom'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [customRangeDescriptor, i18n.language, t, timeRange, timeZone]
-  );
-
   const scopedSummary = monitoringSummary;
   const accountRows = monitoringAccountRows;
   const apiKeyRows = monitoringApiKeyRows;
@@ -1366,77 +1323,18 @@ export function MonitoringCenterPage() {
     </div>
   );
 
-  const openCustomRangeModal = useCallback(() => {
-    setCustomDraftStartInput(customStartInput || getTodayStartInputValue());
-    setCustomDraftEndInput(customEndInput || getCurrentInputValue());
-    setIsCustomRangeModalOpen(true);
-  }, [customEndInput, customStartInput]);
-
-  const handleTimeRangeChange = useCallback(
-    (range: MonitoringTimeRange) => {
-      if (range === 'custom') {
-        openCustomRangeModal();
-        return;
-      }
-      setIsCustomRangeModalOpen(false);
-      setTimeRange(range);
-    },
-    [openCustomRangeModal]
-  );
-
-  const handleCustomDraftStartChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setCustomDraftStartInput(event.target.value);
+  const handleTimeRangeChange = useCallback((range: UsageVisibleTimeRange) => {
+    setTimeRange(range);
   }, []);
 
-  const handleCustomDraftEndChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setCustomDraftEndInput(event.target.value);
-  }, []);
-
-  const applyCustomTimeRange = useCallback(() => {
-    if (customDraftTimeRangeError) return;
-    setCustomStartInput(customDraftStartInput);
-    setCustomEndInput(customDraftEndInput);
-    // 日期范围模式的描述符只在提交时(而不是每次草稿改动时)重新计算一次，
-    // 用最终确认的开始/结束时间还原展示，与其余 hours/days 模式一致。
-    const startMs = parseDateTimeLocalValue(customDraftStartInput);
-    const endMs = parseDateTimeLocalValue(customDraftEndInput);
-    setCustomRangeDescriptor(
-      startMs !== null && endMs !== null ? { mode: 'range', startMs, endMs } : null
-    );
+  // 自定义范围由共享的 UsageTimeRangeControl 的弹层确认后回传绝对边界；写回持久化输入，
+  // 并把描述符记为 'range'(具体开始/结束时间)，供"当前统计范围"caption 展示所选区间。
+  // 共享控件只回传边界、不区分"最近 N 小时/N 天"，故不再设置 hours/days 描述符。
+  const handleCustomRangeApply = useCallback((range: UsageTimeRangeBounds) => {
+    setCustomStartInput(formatDateTimeLocalValue(new Date(range.startMs)));
+    setCustomEndInput(formatDateTimeLocalValue(new Date(range.endMs)));
+    setCustomRangeDescriptor({ mode: 'range', startMs: range.startMs, endMs: range.endMs });
     setTimeRange('custom');
-    setIsCustomRangeModalOpen(false);
-  }, [customDraftEndInput, customDraftStartInput, customDraftTimeRangeError]);
-
-  // 任意 N 小时/N 天：换算成 [now - N, now] 的 datetime-local 输入值，复用既有
-  // custom 日期区间提交路径(customStartInput/customEndInput + timeRange='custom')，
-  // 不新增单独的时间范围计算口径；额外记录 hours/days 描述符，供 caption 与时间行
-  // "自定义"段还原"最近 N 小时/N 天"这种更直观的展示，而不是退化成日期范围格式。
-  const applyHoursTimeRange = useCallback((hours: number) => {
-    const endDate = new Date();
-    const startDate = new Date(endDate.getTime() - hours * 60 * 60 * 1000);
-    const startValue = formatDateTimeLocalValue(startDate);
-    const endValue = formatDateTimeLocalValue(endDate);
-    setCustomStartInput(startValue);
-    setCustomEndInput(endValue);
-    setCustomDraftStartInput(startValue);
-    setCustomDraftEndInput(endValue);
-    setCustomRangeDescriptor({ mode: 'hours', hours });
-    setTimeRange('custom');
-    setIsCustomRangeModalOpen(false);
-  }, []);
-
-  const applyDaysTimeRange = useCallback((days: number) => {
-    const endDate = new Date();
-    const startDate = new Date(endDate.getTime() - days * 24 * 60 * 60 * 1000);
-    const startValue = formatDateTimeLocalValue(startDate);
-    const endValue = formatDateTimeLocalValue(endDate);
-    setCustomStartInput(startValue);
-    setCustomEndInput(endValue);
-    setCustomDraftStartInput(startValue);
-    setCustomDraftEndInput(endValue);
-    setCustomRangeDescriptor({ mode: 'days', days });
-    setTimeRange('custom');
-    setIsCustomRangeModalOpen(false);
   }, []);
 
   const toggleFailedOnly = useCallback(() => {
@@ -2406,7 +2304,7 @@ export function MonitoringCenterPage() {
 
       <MonitoringFiltersPanel
         timeRange={timeRange}
-        customRangeCompactLabel={customRangeCompactLabel}
+        customRange={customTimeRange}
         autoRefreshMs={autoRefreshMs}
         selectedAccount={selectedAccount}
         selectedProvider={selectedProvider}
@@ -2427,6 +2325,7 @@ export function MonitoringCenterPage() {
         overallLoading={overallLoading}
         t={t}
         onTimeRangeChange={handleTimeRangeChange}
+        onCustomRangeApply={handleCustomRangeApply}
         onAutoRefreshChange={setAutoRefreshMs}
         onRefreshAll={refreshAll}
         onAccountFilterChange={handleAccountFilterChange}
@@ -2549,20 +2448,6 @@ export function MonitoringCenterPage() {
             />
           );
         }}
-      />
-
-      <MonitoringCustomRangeModal
-        open={isCustomRangeModalOpen}
-        onClose={() => setIsCustomRangeModalOpen(false)}
-        startInput={customDraftStartInput}
-        endInput={customDraftEndInput}
-        error={customDraftTimeRangeError}
-        t={t}
-        onApply={applyCustomTimeRange}
-        onStartChange={handleCustomDraftStartChange}
-        onEndChange={handleCustomDraftEndChange}
-        onApplyHours={applyHoursTimeRange}
-        onApplyDays={applyDaysTimeRange}
       />
 
       <UsageImportProgressModal

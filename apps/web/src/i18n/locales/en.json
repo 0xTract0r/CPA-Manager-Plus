@@ -2931,7 +2931,7 @@
     "account_overview_models_top": "Model Usage Top {{count}}",
     "account_overview_models_all": "Model Usage Details",
     "account_overview_model_calls_short": "Calls",
-    "account_overview_model_success_rate_short": "Success",
+    "account_overview_model_success_rate_short": "Rate",
     "account_overview_model_input_tokens_short": "Input",
     "account_overview_model_output_tokens_short": "Output",
     "account_overview_model_cached_tokens_short": "Cache",
@@ -3267,7 +3267,7 @@
     "column_auths": "Creds",
     "column_models": "Models",
     "column_success_rate": "Success Rate",
-    "column_success_rate_short": "Success Rate",
+    "column_success_rate_short": "Rate",
     "realtime_success_rate_hint": "Rolling success rate for this account + provider + model + channel combination, not the result of this single request.",
     "column_tokens": "Tokens",
     "column_cost": "Cost",
@@ -6716,6 +6716,7 @@
     "operational_automation": "Pending automation",
     "operational_recovered": "Recovered but disabled",
     "plan_filter": "Plan filter",
+    "plan_filter_clear": "Reset to all plans",
     "quota_filter": "Quota filter",
     "view_mode_table": "Table",
     "view_mode_grid": "Card",
@@ -7488,5 +7489,21 @@
       "ultra": "Ultra",
       "ultra_lite": "Ultra Lite"
     }
+  },
+  "usage_time_range": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "this_week": "This Week",
+    "this_month": "This Month",
+    "custom": "Custom",
+    "quick_section": "Quick range",
+    "quick_24h": "Last 24 hours",
+    "quick_7d": "Last 7 days",
+    "quick_30d": "Last 30 days",
+    "quick_6m": "Last 6 months",
+    "start_label": "Start",
+    "end_label": "End",
+    "error_required": "Select both start and end times.",
+    "error_invalid": "End time must be later than start time."
   }
 }

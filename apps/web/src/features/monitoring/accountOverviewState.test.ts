@@ -299,7 +299,7 @@ describe('accountOverviewState', () => {
       selectedModel: 'all',
       selectedProvider: 'all',
       selectedStatus: 'all',
-      timeRange: 'all' as const,
+      timeRange: 'today' as const,
     };
 
     expect(shouldResetAccountOverviewPage(null, baseState)).toBe(false);
@@ -322,7 +322,7 @@ describe('accountOverviewState', () => {
       selectedModel: 'all',
       selectedProvider: 'all',
       selectedStatus: 'all',
-      timeRange: 'all' as const,
+      timeRange: 'today' as const,
     };
 
     expect(

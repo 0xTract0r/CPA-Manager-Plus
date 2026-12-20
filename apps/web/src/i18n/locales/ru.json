@@ -6580,6 +6580,7 @@
     "operational_automation": "Ожидает автоматизации",
     "operational_recovered": "Восстановлен, но отключён",
     "plan_filter": "Фильтр тарифов",
+    "plan_filter_clear": "Сбросить фильтр тарифов",
     "quota_filter": "Фильтр квоты",
     "view_mode_table": "Таблица",
     "view_mode_grid": "Карточки",
@@ -7352,5 +7353,21 @@
       "ultra": "Ultra",
       "ultra_lite": "Ultra Lite"
     }
+  },
+  "usage_time_range": {
+    "today": "Сегодня",
+    "yesterday": "Вчера",
+    "this_week": "Эта неделя",
+    "this_month": "Этот месяц",
+    "custom": "Произвольный",
+    "quick_section": "Быстрый выбор",
+    "quick_24h": "Последние 24 часа",
+    "quick_7d": "Последние 7 дней",
+    "quick_30d": "Последние 30 дней",
+    "quick_6m": "Последние 6 месяцев",
+    "start_label": "Начало",
+    "end_label": "Конец",
+    "error_required": "Укажите время начала и окончания.",
+    "error_invalid": "Время окончания должно быть позже времени начала."
   }
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { useTimezone } from '@/hooks/useTimezone';
 import { useNavigate } from 'react-router-dom';
+import { copyToClipboard } from '@/utils/clipboard';
 import {
   applyCodexInspectionExecutionResult,
   buildCodexInspectionError,
@@ -1222,12 +1223,13 @@ export function CodexInspectionPage({
 
   const handleCopyLogs = useCallback(async () => {
     if (localLogEntries.length === 0) return;
-    try {
-      await navigator.clipboard.writeText(formatInspectionLogsForClipboard(localLogEntries));
-      showNotification(t('monitoring.codex_inspection_logs_copied'), 'success');
-    } catch {
-      showNotification(t('monitoring.codex_inspection_logs_copy_failed'), 'error');
-    }
+    const ok = await copyToClipboard(formatInspectionLogsForClipboard(localLogEntries));
+    showNotification(
+      ok
+        ? t('monitoring.codex_inspection_logs_copied')
+        : t('monitoring.codex_inspection_logs_copy_failed'),
+      ok ? 'success' : 'error'
+    );
   }, [localLogEntries, showNotification, t]);
 
   const handleJumpToLatest = useCallback(() => {

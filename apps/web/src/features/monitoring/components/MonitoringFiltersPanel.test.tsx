@@ -6,10 +6,11 @@ import { MonitoringFiltersPanel } from './MonitoringFiltersPanel';
 const t = ((key: string) => key) as TFunction;
 
 describe('MonitoringFiltersPanel time ranges', () => {
-  it('places yesterday after today in the Request Monitoring presets', () => {
+  it('renders the shared unified time-range presets in order via UsageTimeRangeControl', () => {
     const markup = renderToStaticMarkup(
       <MonitoringFiltersPanel
         timeRange="today"
+        customRange={null}
         autoRefreshMs="30000"
         selectedAccount="all"
         selectedProvider="all"
@@ -25,12 +26,12 @@ describe('MonitoringFiltersPanel time ranges', () => {
         apiKeyOptions={[]}
         statusOptions={[]}
         combinedError={null}
-        customRangeCompactLabel="monitoring.range_custom"
         staleDataNotice={null}
         usageStatisticsEnabled
         overallLoading={false}
         t={t}
         onTimeRangeChange={() => {}}
+        onCustomRangeApply={() => {}}
         onAutoRefreshChange={() => {}}
         onRefreshAll={() => {}}
         onAccountFilterChange={() => {}}
@@ -44,14 +45,13 @@ describe('MonitoringFiltersPanel time ranges', () => {
       />
     );
 
+    // The unified control exposes exactly five visible presets, today-first, custom-last.
     const rangeLabels = [
-      'monitoring.range_today',
-      'monitoring.range_yesterday',
-      'monitoring.range_7d',
-      'monitoring.range_14d',
-      'monitoring.range_30d',
-      'monitoring.range_all',
-      'monitoring.range_custom',
+      'usage_time_range.today',
+      'usage_time_range.yesterday',
+      'usage_time_range.this_week',
+      'usage_time_range.this_month',
+      'usage_time_range.custom',
     ];
     const labelPositions = rangeLabels.map((label) => markup.indexOf(`>${label}<`));
 

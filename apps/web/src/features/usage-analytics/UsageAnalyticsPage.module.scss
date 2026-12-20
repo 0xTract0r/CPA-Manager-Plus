@@ -74,6 +74,13 @@
   gap: 10px;
 }
 
+// 时间范围行包裹共享的 UsageTimeRangeControl（内部 SegmentedTabs，已内置横向滚动兜底）。
+.controlTimeRange {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .segmentedControl {
   display: inline-flex;
   align-items: center;
@@ -2703,11 +2710,11 @@
     align-items: start;
   }
 
-  .controlBar .segmentedControl:first-child {
+  .controlBar .controlTimeRange {
     grid-column: 1 / -1;
   }
 
-  .controlBar .segmentedControl:nth-child(2) {
+  .controlBar .segmentedControl {
     grid-column: 1;
   }
 
@@ -2760,6 +2767,7 @@
     grid-template-columns: 1fr;
   }
 
+  .controlBar .controlTimeRange,
   .controlBar .segmentedControl,
   .refreshControls {
     grid-column: 1;

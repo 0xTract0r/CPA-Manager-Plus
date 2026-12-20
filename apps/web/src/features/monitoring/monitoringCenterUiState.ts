@@ -1,15 +1,15 @@
+import {
+  DEFAULT_VISIBLE_TIME_RANGE,
+  VISIBLE_TIME_RANGES,
+  formatDateTimeLocalInput,
+  migrateLegacyUsageTimeRange,
+  parseDateTimeLocalInput,
+  type UsageVisibleTimeRange,
+} from '@/components/usage/timeRangePresets';
+
 export type MonitoringDataTab = 'accounts' | 'apiKeys' | 'realtime';
-export type MonitoringCenterTimeRange =
-  | '1h'
-  | '3h'
-  | '24h'
-  | 'today'
-  | 'yesterday'
-  | '7d'
-  | '14d'
-  | '30d'
-  | 'all'
-  | 'custom';
+// 与分析页统一的时间范围预设（today/yesterday/this_week/this_month/custom）。
+export type MonitoringCenterTimeRange = UsageVisibleTimeRange;
 export type MonitoringCenterStatusFilter = 'all' | 'success' | 'failed';
 
 export const MONITORING_DATA_TABS: readonly MonitoringDataTab[] = [
@@ -19,9 +19,9 @@ export const MONITORING_DATA_TABS: readonly MonitoringDataTab[] = [
 ] as const;
 
 export const DEFAULT_MONITORING_DATA_TAB: MonitoringDataTab = 'accounts';
-// 默认时间窗从"今天"改为"最近 24 小时"：跨零点后"今天"几乎没有数据，容易让用户误以为
-// 系统没有流量；"最近 24 小时"打开即有数据，体验更稳定。
-export const DEFAULT_MONITORING_TIME_RANGE: MonitoringCenterTimeRange = '24h';
+// 统一到共享预设后，默认时间窗为 'today'（DEFAULT_VISIBLE_TIME_RANGE）。原先 fork 的
+// '24h' 默认不再是顶层预设；需要滚动 24 小时窗口时，可在自定义弹层的快速选择里选 24h。
+export const DEFAULT_MONITORING_TIME_RANGE: MonitoringCenterTimeRange = DEFAULT_VISIBLE_TIME_RANGE;
 export const DEFAULT_MONITORING_AUTO_REFRESH_MS = '30000';
 export const DEFAULT_MONITORING_TABLE_PAGE_SIZE = 12;
 export const DEFAULT_MONITORING_REALTIME_PAGE_SIZE = 10;
@@ -53,18 +53,7 @@ export type MonitoringCenterUiState = {
 };
 
 const TAB_SET = new Set<MonitoringDataTab>(MONITORING_DATA_TABS);
-const TIME_RANGE_SET = new Set<MonitoringCenterTimeRange>([
-  '1h',
-  '3h',
-  '24h',
-  'today',
-  'yesterday',
-  '7d',
-  '14d',
-  '30d',
-  'all',
-  'custom',
-]);
+const TIME_RANGE_SET = new Set<MonitoringCenterTimeRange>(VISIBLE_TIME_RANGES);
 const STATUS_FILTER_SET = new Set<MonitoringCenterStatusFilter>(['all', 'success', 'failed']);
 const AUTO_REFRESH_MS_SET = new Set(['0', '5000', '10000', '30000', '60000', '300000']);
 const TABLE_PAGE_SIZE_OPTIONS = [12, 20, 50, 100] as const;
@@ -75,10 +64,16 @@ export const normalizeMonitoringDataTab = (value: unknown): MonitoringDataTab =>
     ? (value as MonitoringDataTab)
     : DEFAULT_MONITORING_DATA_TAB;
 
-export const normalizeMonitoringTimeRange = (value: unknown): MonitoringCenterTimeRange =>
-  typeof value === 'string' && TIME_RANGE_SET.has(value as MonitoringCenterTimeRange)
+export const normalizeMonitoringTimeRange = (
+  value: unknown,
+  nowMs: number = Date.now()
+): MonitoringCenterTimeRange => {
+  const migrated = migrateLegacyUsageTimeRange(value, nowMs);
+  if (migrated) return migrated.timeRange;
+  return typeof value === 'string' && TIME_RANGE_SET.has(value as MonitoringCenterTimeRange)
     ? (value as MonitoringCenterTimeRange)
     : DEFAULT_MONITORING_TIME_RANGE;
+};
 
 export const normalizeMonitoringStatusFilter = (value: unknown): MonitoringCenterStatusFilter =>
   typeof value === 'string' && STATUS_FILTER_SET.has(value as MonitoringCenterStatusFilter)
@@ -147,11 +142,31 @@ export const normalizeMonitoringCenterUiState = (value: unknown): MonitoringCent
   }
 
   const record = value as Record<string, unknown>;
+  const nowMs = Date.now();
+  const migratedRange = migrateLegacyUsageTimeRange(record.timeRange, nowMs);
+  const timeRange: MonitoringCenterTimeRange = migratedRange
+    ? migratedRange.timeRange
+    : normalizeMonitoringTimeRange(record.timeRange, nowMs);
+  let customStartInput = normalizeString(record.customStartInput);
+  let customEndInput = normalizeString(record.customEndInput);
+  let resolvedTimeRange = timeRange;
+  if (migratedRange?.timeRange === 'custom' && migratedRange.customRange) {
+    // 旧滚动档(24h/7d/30d)迁移到 custom 时，总是用迁移出的滚动边界覆盖持久化输入：
+    // 原持久化输入可能属于更早的一次自定义选择，否则会把过期边界固化下来。
+    customStartInput = formatDateTimeLocalInput(migratedRange.customRange.startMs);
+    customEndInput = formatDateTimeLocalInput(migratedRange.customRange.endMs);
+  } else if (resolvedTimeRange === 'custom') {
+    const customStartMs = parseDateTimeLocalInput(customStartInput);
+    const customEndMs = parseDateTimeLocalInput(customEndInput);
+    if (customStartMs === null || customEndMs === null || customStartMs >= customEndMs) {
+      resolvedTimeRange = DEFAULT_MONITORING_TIME_RANGE;
+    }
+  }
   return {
     activeDataTab: normalizeMonitoringDataTab(record.activeDataTab),
-    timeRange: normalizeMonitoringTimeRange(record.timeRange),
-    customStartInput: normalizeString(record.customStartInput),
-    customEndInput: normalizeString(record.customEndInput),
+    timeRange: resolvedTimeRange,
+    customStartInput,
+    customEndInput,
     searchInput: normalizeString(record.searchInput),
     autoRefreshMs: normalizeMonitoringAutoRefreshMs(record.autoRefreshMs),
     selectedAccount: normalizeSelectValue(record.selectedAccount),

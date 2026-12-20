@@ -63,7 +63,6 @@ import {
   summarizeAnomalies,
   anomalyMetricLabelKey,
   DEFAULT_SELECTED_METRICS,
-  formatDateTimeLocalValue,
   formatHeatmapMetricValue,
   formatLocalDateTime,
   formatMetricValue,
@@ -71,7 +70,6 @@ import {
   getNormalizedUsageCacheTokens,
   hasUsageData,
   maskApiKeyHash,
-  parseDateTimeLocalValue,
   resolveUsageApiKeyLabel,
   USAGE_ANALYTICS_TABS,
   USAGE_HEATMAP_METRICS,
@@ -79,7 +77,6 @@ import {
   USAGE_METRICS,
   USAGE_MODEL_DISPLAY_LIMIT,
   USAGE_SUCCESS_RATE_WATCH_THRESHOLD,
-  USAGE_TIME_RANGES,
   type UsageAnalyticsTab,
   type UsageEntityTrendSeries,
   type UsageAnalyticsGranularity,
@@ -108,6 +105,7 @@ import {
   type UsageTimelinePoint,
   type UsageTrendMetricKey,
 } from './usageAnalyticsModel';
+import { UsageTimeRangeControl } from '@/components/usage/UsageTimeRangeControl';
 import { useUsageAnalytics } from './useUsageAnalytics';
 import { UsageSummarySection } from './components/UsageSummaryCards';
 import {
@@ -915,7 +913,7 @@ function CostSharePanel({
         {bounds ? (
           <p className={styles.costShareRange}>
             {timeRange !== 'custom' ? (
-              <strong>{t(`usage_analytics.range_${timeRange}`)}</strong>
+              <strong>{t(`usage_time_range.${timeRange}`)}</strong>
             ) : null}
             <span>
               <time dateTime={new Date(bounds.fromMs).toISOString()}>
@@ -2524,21 +2522,9 @@ function UsageAnalyticsPageInner() {
   const [showAllModels, setShowAllModels] = useState(false);
   const [credentialWarningsForSelectionOnly, setCredentialWarningsForSelectionOnly] =
     useState(false);
-  const [customRangeFallbackEndMs] = useState(() => Date.now());
-  const customStartInputRef = useRef<HTMLInputElement | null>(null);
-  const customEndInputRef = useRef<HTMLInputElement | null>(null);
   const [stableOptionCache, setStableOptionCache] = useState<StableUsageOptionCache>(() =>
     emptyStableOptionCache()
   );
-  const customStartInputValue = formatDateTimeLocalValue(
-    new Date(usage.filters.customRange?.startMs ?? customRangeFallbackEndMs - 24 * 60 * 60 * 1000)
-  );
-  const customEndInputValue = formatDateTimeLocalValue(
-    new Date(usage.filters.customRange?.endMs ?? customRangeFallbackEndMs)
-  );
-  const customRangeInputKey = `${usage.filters.customRange?.startMs ?? 'default'}:${
-    usage.filters.customRange?.endMs ?? 'default'
-  }`;
   const allModelOptionLabel = t('monitoring.filter_all_models');
   const allApiKeyOptionLabel = t('monitoring.filter_all_api_keys');
   const allProviderOptionLabel = t('monitoring.filter_all_providers');
@@ -2904,17 +2890,6 @@ function UsageAnalyticsPageInner() {
     );
   };
 
-  const applyCustomRange = () => {
-    const startMs = parseDateTimeLocalValue(
-      customStartInputRef.current?.value ?? customStartInputValue
-    );
-    const endMs = parseDateTimeLocalValue(customEndInputRef.current?.value ?? customEndInputValue);
-    if (startMs === null || endMs === null || startMs >= endMs) return;
-    updateFilters({
-      timeRange: 'custom',
-      customRange: { startMs, endMs },
-    });
-  };
   const openProviderDetails = (row: UsageProviderRow) => {
     if (!usage.bounds) {
       navigate(`/monitoring?provider=${encodeURIComponent(row.id.toLowerCase())}`);
@@ -2944,22 +2919,17 @@ function UsageAnalyticsPageInner() {
 
         <div className={styles.controlsFilterSection}>
           <div className={styles.controlBar}>
-            <div
-              className={styles.segmentedControl}
-              aria-label={t('usage_analytics.filter_time_range')}
-            >
-              {USAGE_TIME_RANGES.map((range) => (
-                <button
-                  key={range}
-                  type="button"
-                  className={`${styles.segmentButton} ${
-                    usage.filters.timeRange === range ? styles.segmentButtonActive : ''
-                  }`}
-                  onClick={() => updateFilters({ timeRange: range })}
-                >
-                  {t(`usage_analytics.range_${range}`)}
-                </button>
-              ))}
+            <div className={styles.controlTimeRange}>
+              <UsageTimeRangeControl
+                value={usage.filters.timeRange}
+                customRange={usage.filters.customRange}
+                t={t}
+                ariaLabel={t('usage_analytics.filter_time_range')}
+                onPresetChange={(timeRange) => updateFilters({ timeRange })}
+                onCustomRangeApply={(range) =>
+                  updateFilters({ timeRange: 'custom', customRange: range })
+                }
+              />
             </div>
 
             {usage.activeTab !== 'codexFast' && (
@@ -3073,28 +3043,6 @@ function UsageAnalyticsPageInner() {
               </div>
             </div>
           )}
-
-          {usage.filters.timeRange === 'custom' ? (
-            <div className={styles.customRangeRow}>
-              <input
-                key={`start-${customRangeInputKey}`}
-                ref={customStartInputRef}
-                type="datetime-local"
-                defaultValue={customStartInputValue}
-                aria-label={t('usage_analytics.custom_start')}
-              />
-              <input
-                key={`end-${customRangeInputKey}`}
-                ref={customEndInputRef}
-                type="datetime-local"
-                defaultValue={customEndInputValue}
-                aria-label={t('usage_analytics.custom_end')}
-              />
-              <Button variant="secondary" size="sm" onClick={applyCustomRange}>
-                {t('usage_analytics.apply_custom_range')}
-              </Button>
-            </div>
-          ) : null}
 
           {advancedOpen && usage.activeTab !== 'codexFast' ? (
             <div className={styles.advancedPanel}>

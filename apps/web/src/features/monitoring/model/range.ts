@@ -1,5 +1,5 @@
 import { formatDayAxisUtc8, getUtc8Parts } from '@/utils/datetime';
-import { getRangeBounds as getSharedRangeBounds } from '@/shared/model/timeRange';
+import { getUsageVisibleRangeBounds } from '@/components/usage/timeRangePresets';
 import type { MonitoringCustomTimeRange, MonitoringTimeRange } from './types';
 
 export const padNumber = (value: number) => String(value).padStart(2, '0');
@@ -21,34 +21,38 @@ const isValidCustomTimeRange = (
 ): range is MonitoringCustomTimeRange =>
   Boolean(
     range &&
-    Number.isFinite(range.startMs) &&
-    Number.isFinite(range.endMs) &&
-    range.startMs <= range.endMs
+      Number.isFinite(range.startMs) &&
+      Number.isFinite(range.endMs) &&
+      range.startMs < range.endMs
   );
 
-// 委托给 shared/model/timeRange 统一计算，本函数只负责把监控页的 startMs/endMs
-// 命名习惯适配到共享模块的 fromMs/toMs。相对滚动档(1h/3h/24h/7d/14d/30d)在共享
-// 模块里是纯滚动语义([nowMs - N, nowMs])；监控页多日档此前是"自然日锚定"，
-// 迁移后与分析页对齐为滚动语义——这是本次改造的预期行为变化，不是回归。
+// 统一到共享的 UsageVisibleTimeRange 预设后，非 custom 档直接委托
+// getUsageVisibleRangeBounds(today/yesterday/this_week/this_month)；custom 档沿用调用方
+// 传入的自定义范围，缺失或非法时返回 null。返回值仍用监控页的 startMs/endMs 命名习惯。
 export const getRangeBounds = (
   range: MonitoringTimeRange,
   nowMs: number,
   customRange?: MonitoringCustomTimeRange | null
 ) => {
-  const bounds = getSharedRangeBounds({ preset: range, nowMs, customRange });
-  if (!bounds) return null;
-  return { startMs: bounds.fromMs, endMs: bounds.toMs };
+  if (range === 'custom') {
+    return isValidCustomTimeRange(customRange)
+      ? { startMs: customRange.startMs, endMs: customRange.endMs }
+      : null;
+  }
+  return getUsageVisibleRangeBounds(range, nowMs);
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// 日历日预设(today/yesterday)走小时轴；custom 档在同一本地自然日内，或跨度不超过 24h 时，
+// 也走小时轴，否则按天分桶。this_week/this_month 跨多日，默认按天分桶。
 export const shouldUseHourlyTimeline = (
   range: MonitoringTimeRange,
   customRange?: MonitoringCustomTimeRange | null
 ) =>
-  range === '1h' ||
-  range === '3h' ||
-  range === '24h' ||
   range === 'today' ||
   range === 'yesterday' ||
   (range === 'custom' &&
     isValidCustomTimeRange(customRange) &&
-    buildLocalDayKey(customRange.startMs) === buildLocalDayKey(customRange.endMs));
+    (buildLocalDayKey(customRange.startMs) === buildLocalDayKey(customRange.endMs) ||
+      customRange.endMs - customRange.startMs <= DAY_MS));

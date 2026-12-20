@@ -115,7 +115,7 @@ describe('useMonitoringData overview aggregation refresh decoupling', () => {
 
   function Harness({
     searchQuery = 'scope',
-    timeRange = '24h',
+    timeRange = 'today',
   }: {
     searchQuery?: string;
     timeRange?: MonitoringTimeRange;
@@ -124,8 +124,8 @@ describe('useMonitoringData overview aggregation refresh decoupling', () => {
       config: null,
       modelPrices: EMPTY_MODEL_PRICES,
       apiKeyAliases: EMPTY_API_KEY_ALIASES,
-      // 用滚动档：fromMs/toMs 随 nowMs 前移，nowMs 本身也进入请求参数，便于断言锚点变化；
-      // 切换 timeRange 时 fromMs/toMs 随窗口直接变化，便于断言"切窗即重拉"。
+      // 'today' 档：toMs 随概览降频门限住的 nowMs，nowMs 本身也进入请求参数，便于断言锚点；
+      // 切换 timeRange(today→yesterday)时 fromMs/toMs 随窗口直接变化，便于断言"切窗即重拉"。
       timeRange,
       customTimeRange: null,
       searchQuery,
@@ -207,27 +207,34 @@ describe('useMonitoringData overview aggregation refresh decoupling', () => {
   });
 
   it('refetches the overview immediately when the time window (scope) changes, without waiting 30s and without advancing the gated nowMs', async () => {
-    const DAY_MS = 24 * 60 * 60 * 1000;
+    const localDayStart = (ms: number) => {
+      const date = new Date(ms);
+      date.setHours(0, 0, 0, 0);
+      return date.getTime();
+    };
+    const todayStart = localDayStart(BASE_MS);
+    const yesterdayStart = todayStart - 24 * 60 * 60 * 1000;
     await act(async () => {
-      renderer = create(<Harness timeRange="24h" />);
+      renderer = create(<Harness timeRange="today" />);
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
 
     // 先用一次同窗后台 tick 把概览时钟门限在旧锚点(BASE，不满 30s)。
     await backgroundTick(BASE_MS + 10_000);
     expect(latestOverviewParams.nowMs).toBe(BASE_MS);
-    expect(latestOverviewParams.fromMs).toBe(BASE_MS - DAY_MS); // 24h 窗口
+    expect(latestOverviewParams.fromMs).toBe(todayStart); // today 窗口：起点=本地零点
+    expect(latestOverviewParams.toMs).toBe(BASE_MS); // 终点=被门限住的 nowMs
 
-    // 切时间窗 24h → 7d：概览请求的 scope(fromMs/toMs/granularity)随 timeRange 立即变化
+    // 切时间窗 today → yesterday：概览请求的 scope(fromMs/toMs/granularity)随 timeRange 立即变化
     // → request 变 → 概览实例立即重拉，不必等满 30s、也不依赖任何"重锚"去改 nowMs。
-    // 关键断言：概览 fromMs 立即切到 7d 窗口(证明切窗即重拉)，而 nowMs 仍是被降频门限住的
-    // BASE(证明降频门只管同窗后台 nowMs 前移，切窗重拉走 request 变化这条正交路径)。
+    // 关键断言：概览 fromMs/toMs 立即切到 yesterday 窗口(证明切窗即重拉)，而 nowMs 仍是被降频门
+    // 限住的 BASE(证明降频门只管同窗后台 nowMs 前移，切窗重拉走 request 变化这条正交路径)。
     await act(async () => {
-      renderer!.update(<Harness timeRange="7d" />);
+      renderer!.update(<Harness timeRange="yesterday" />);
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(latestOverviewParams.fromMs).toBe(BASE_MS - 7 * DAY_MS); // 7d 窗口 → 概览已切到新 scope
-    expect(latestOverviewParams.toMs).toBe(BASE_MS);
+    expect(latestOverviewParams.fromMs).toBe(yesterdayStart); // yesterday 窗口 → 概览已切到新 scope
+    expect(latestOverviewParams.toMs).toBe(todayStart);
     expect(latestOverviewParams.nowMs).toBe(BASE_MS); // nowMs 仍被门限，未被前移/重锚
   });
 });

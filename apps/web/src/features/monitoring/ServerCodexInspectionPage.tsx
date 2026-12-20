@@ -101,6 +101,7 @@ import {
 } from '@/services/api/usageService';
 import { useAuthStore, useNotificationStore } from '@/stores';
 import { useTimezone } from '@/hooks/useTimezone';
+import { copyToClipboard } from '@/utils/clipboard';
 import { formatInUtc8 } from '@/utils/datetime';
 import {
   buildUsageHeaderSnapshotLookup,
@@ -2410,14 +2411,15 @@ export function ServerCodexInspectionPage({
 
   const handleCopyLogs = useCallback(async () => {
     if (serverLogEntries.length === 0) return;
-    try {
-      await navigator.clipboard.writeText(
-        maskAccountEmailsInText(formatInspectionLogsForClipboard(serverLogEntries))
-      );
-      showNotification(t('monitoring.codex_inspection_logs_copied'), 'success');
-    } catch {
-      showNotification(t('monitoring.codex_inspection_logs_copy_failed'), 'error');
-    }
+    const ok = await copyToClipboard(
+      maskAccountEmailsInText(formatInspectionLogsForClipboard(serverLogEntries))
+    );
+    showNotification(
+      ok
+        ? t('monitoring.codex_inspection_logs_copied')
+        : t('monitoring.codex_inspection_logs_copy_failed'),
+      ok ? 'success' : 'error'
+    );
   }, [serverLogEntries, showNotification, t]);
 
   return (

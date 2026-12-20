@@ -9,6 +9,7 @@ import {
   IconTriangleAlert,
 } from '@/components/ui/icons';
 import type { UsageArchiveRunSummary } from '@/services/api/usageService';
+import { copyToClipboard } from '@/utils/clipboard';
 import { formatDateTime } from '@/utils/format';
 import styles from './UsageMaintenanceDeleteConfirmation.module.scss';
 
@@ -36,8 +37,8 @@ export function UsageMaintenanceDeleteConfirmation({
 
   const handleCopyId = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!navigator.clipboard) return;
-    void navigator.clipboard.writeText(run.id).then(() => {
+    void copyToClipboard(run.id).then((copied) => {
+      if (!copied) return;
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 2000);
     });

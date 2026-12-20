@@ -958,7 +958,7 @@ describe('useUsageAnalytics request orchestration', () => {
     await renderHook();
     const settledBounds = latestResult?.bounds;
     expect(settledBounds).toBeTruthy();
-    expect(latestResult?.filters.timeRange).toBe('24h');
+    expect(latestResult?.filters.timeRange).toBe('today');
     // 数据已对上当前范围：不提供“旧区间”，卡片直接用当前 bounds。
     expect(latestResult?.previousBounds).toBeUndefined();
     expect(latestResult?.previousTimeRange).toBeUndefined();
@@ -971,16 +971,17 @@ describe('useUsageAnalytics request orchestration', () => {
       return base;
     });
     await act(async () => {
-      latestResult?.setFilters({ timeRange: '30d' });
+      latestResult?.setFilters({ timeRange: 'yesterday' });
       await Promise.resolve();
     });
 
-    // 切到 30 天但新数据未到：页面仍展示 24h 数据，区间与档位都应指向旧快照。
-    expect(latestResult?.filters.timeRange).toBe('30d');
+    // 切到昨天但新数据未到：页面仍展示旧(today)数据，区间与档位都应指向旧快照。
+    // 用 yesterday 而非 this_month，保证与 today 的 bounds 恒不相同(不受当前为每月 1 号影响)。
+    expect(latestResult?.filters.timeRange).toBe('yesterday');
     expect(latestResult?.isUpdating).toBe(true);
     expect(latestResult?.bounds).not.toEqual(settledBounds);
     expect(latestResult?.previousBounds).toEqual(settledBounds);
-    expect(latestResult?.previousTimeRange).toBe('24h');
+    expect(latestResult?.previousTimeRange).toBe('today');
   });
 
   it('reports isFirstLoad only before any successful data has ever arrived', async () => {

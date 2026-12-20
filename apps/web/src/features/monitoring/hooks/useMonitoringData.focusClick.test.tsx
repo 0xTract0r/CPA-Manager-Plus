@@ -53,7 +53,12 @@ import { useMonitoringData, type UseMonitoringDataReturn } from './useMonitoring
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const t = ((key: string) => key) as TFunction;
-const HOUR = 3_600_000;
+// 统一时间范围后监控页用 'today' 预设：窗口起点固定在本地零点、终点随时钟前移。
+const localDayStartMs = (ms: number) => {
+  const date = new Date(ms);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+};
 
 const stat = (
   overrides: Partial<MonitoringAnalyticsAccountStatRow> & { id: string }
@@ -154,7 +159,7 @@ function Page({ initial }: { initial: MonitoringScopeFilters }) {
     config: null,
     connectionScopeKey: 'c',
     modelPrices: STABLE_PRICES,
-    timeRange: '24h',
+    timeRange: 'today',
     searchQuery: '',
     scopeFilters: scope,
     activeDataTab: 'accounts',
@@ -194,7 +199,8 @@ const isWideAccountQuery = (r: MonitoringAnalyticsRequest) =>
 const renderNotice = (state: UseMonitoringDataReturn['accountFocusState']) =>
   renderToStaticMarkup(
     <MonitoringFiltersPanel
-      timeRange="24h"
+      timeRange="today"
+      customRange={null}
       autoRefreshMs="30000"
       selectedAccount="x"
       selectedProvider="all"
@@ -210,12 +216,12 @@ const renderNotice = (state: UseMonitoringDataReturn['accountFocusState']) =>
       apiKeyOptions={[]}
       statusOptions={[]}
       combinedError={null}
-      customRangeCompactLabel="monitoring.range_custom"
       staleDataNotice={resolveMonitoringAccountFocusNotice(state, t)}
       usageStatisticsEnabled
       overallLoading={false}
       t={t}
       onTimeRangeChange={() => {}}
+      onCustomRangeApply={() => {}}
       onAutoRefreshChange={() => {}}
       onRefreshAll={() => {}}
       onAccountFilterChange={() => {}}
@@ -318,7 +324,9 @@ describe('real hook + row click: exact account focus', () => {
     expect(listRequest.include?.account_focus).toBe(true);
     const issuedFrom = listRequest.from_ms;
     const issuedTo = listRequest.to_ms;
-    expect(issuedTo - issuedFrom).toBe(24 * HOUR);
+    // 'today' 窗口：起点本地零点、终点签发时刻的 now。
+    expect(issuedFrom).toBe(localDayStartMs(nowMs));
+    expect(issuedTo).toBe(nowMs);
 
     // 列表返回后时钟前进（相对窗口 now 漂移），再点击
     nowMs += 1_234;
@@ -350,7 +358,9 @@ describe('real hook + row click: exact account focus', () => {
     await mount({ model: 'gpt-x', status: 'failed', apiKeyHash: 'k7' });
     const issued = requests.filter((r) => r.include?.account_stats).slice(-1)[0];
     expect(issued.include?.account_focus).toBe(true);
-    expect(issued.to_ms - issued.from_ms).toBe(24 * HOUR);
+    // 'today' 窗口：起点本地零点、终点签发时刻的 now。
+    expect(issued.from_ms).toBe(localDayStartMs(nowMs));
+    expect(issued.to_ms).toBe(nowMs);
     const row = latest!.accountRows.find((item) => item.id === 'new-a')!;
     expect(row.filterValue).toBe(`focus:${encodeURIComponent(TOKEN)}`);
 
@@ -367,10 +377,10 @@ describe('real hook + row click: exact account focus', () => {
       .slice(beforeRefresh)
       .filter((r) => r.include?.account_stats || r.include?.filter_selectors);
     expect(moved.length).toBeGreaterThan(0);
-    // 先断言：至少一个真实请求窗口已严格晚于签发窗口
-    const newWindow = moved.find((r) => r.from_ms > issued.from_ms && r.to_ms > issued.to_ms)!;
+    // 'today' 窗口：起点(本地零点)固定，终点随时钟前移。断言窗口终点已严格晚于签发窗口。
+    const newWindow = moved.find((r) => r.to_ms > issued.to_ms)!;
     expect(newWindow).toBeTruthy();
-    expect(newWindow.from_ms).toBeGreaterThan(issued.from_ms);
+    expect(newWindow.from_ms).toBe(issued.from_ms);
     expect(newWindow.to_ms).toBeGreaterThan(issued.to_ms);
     // 新列表仍在途：界面上仍是签发时的旧行
     expect(latest!.accountRows.find((item) => item.id === 'new-a')?.filterValue).toBe(

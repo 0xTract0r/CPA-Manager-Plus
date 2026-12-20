@@ -52,13 +52,13 @@ describe('usageAnalyticsUiState', () => {
     }
   });
 
-  it('uses 24h defaults when storage is empty', () => {
+  it('uses today defaults when storage is empty', () => {
     expect(getDefaultUsageAnalyticsUiState()).toEqual({
       activeTab: 'overview',
       filters: USAGE_ANALYTICS_DEFAULT_FILTERS,
     });
     expect(readUsageAnalyticsUiState()).toEqual(getDefaultUsageAnalyticsUiState());
-    expect(readUsageAnalyticsUiState().filters.timeRange).toBe('24h');
+    expect(readUsageAnalyticsUiState().filters.timeRange).toBe('today');
   });
 
   it('normalizes persisted filters and ignores removed fields', () => {
@@ -127,7 +127,7 @@ describe('usageAnalyticsUiState', () => {
     writeUsageAnalyticsUiState({
       filters: {
         ...USAGE_ANALYTICS_DEFAULT_FILTERS,
-        timeRange: '7d',
+        timeRange: 'this_week',
         model: 'gpt-4o',
         cacheStatus: 'miss',
       },
@@ -137,7 +137,7 @@ describe('usageAnalyticsUiState', () => {
       activeTab: 'overview',
       filters: {
         ...USAGE_ANALYTICS_DEFAULT_FILTERS,
-        timeRange: '7d',
+        timeRange: 'this_week',
         model: 'gpt-4o',
         cacheStatus: 'miss',
       },
@@ -146,7 +146,7 @@ describe('usageAnalyticsUiState', () => {
       activeTab: 'overview',
       filters: {
         ...USAGE_ANALYTICS_DEFAULT_FILTERS,
-        timeRange: '7d',
+        timeRange: 'this_week',
         model: 'gpt-4o',
         cacheStatus: 'miss',
       },

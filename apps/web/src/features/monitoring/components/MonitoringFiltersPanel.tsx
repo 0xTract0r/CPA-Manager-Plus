@@ -2,23 +2,24 @@ import type { TFunction } from 'i18next';
 import { Input } from '@/components/ui/Input';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import {
-  IconChevronDown,
   IconRefreshCw,
   IconSearch,
   IconSlidersHorizontal,
   IconTimer,
 } from '@/components/ui/icons';
 import { MonitoringPanel } from '@/features/monitoring/components/MonitoringPanel';
-import type { MonitoringTimeRange } from '@/features/monitoring/hooks/useMonitoringData';
+import { UsageTimeRangeControl } from '@/components/usage/UsageTimeRangeControl';
+import type {
+  UsageTimeRangeBounds,
+  UsageVisibleTimeRange,
+} from '@/components/usage/timeRangePresets';
+import type { MonitoringCustomTimeRange } from '@/features/monitoring/model/types';
 import styles from '../MonitoringCenterPage.module.scss';
 
 type MonitoringFiltersPanelProps = {
-  timeRange: MonitoringTimeRange;
-  /**
-   * 自定义段的紧凑显示标签(如"最近20天"/"最近20小时"/"07/01~07/14")；
-   * 由调用方基于自定义描述符格式化好传入，未选过自定义或没有描述符时回退"自定义"。
-   */
-  customRangeCompactLabel: string;
+  timeRange: UsageVisibleTimeRange;
+  // 当前自定义范围边界，传给共享的 UsageTimeRangeControl 以便复现弹层内的开始/结束时间。
+  customRange: MonitoringCustomTimeRange | null;
   autoRefreshMs: string;
   selectedAccount: string;
   selectedProvider: string;
@@ -43,7 +44,8 @@ type MonitoringFiltersPanelProps = {
   usageStatisticsEnabled: boolean;
   overallLoading: boolean;
   t: TFunction;
-  onTimeRangeChange: (value: MonitoringTimeRange) => void;
+  onTimeRangeChange: (value: UsageVisibleTimeRange) => void;
+  onCustomRangeApply: (range: UsageTimeRangeBounds) => void;
   onAutoRefreshChange: (value: string) => void;
   onRefreshAll: () => void | Promise<void>;
   onAccountFilterChange: (value: string) => void;
@@ -55,25 +57,6 @@ type MonitoringFiltersPanelProps = {
   onSearchChange: (value: string) => void;
   onClearFilters: () => void;
 };
-
-// v4：时间行改为对齐分析页(usage-analytics)的"连体分段模块"结构——单个
-// .segmentedControl 外框包 7 个 .segmentButton，无间隙、细线分隔，取代 v3 的
-// "短时段下拉 + 独立药丸按钮"两套并存的旧结构。彻底移除短时段下拉(1h/3h 收纳进
-// 自定义弹层的"N 小时"模式)。自定义(最后一段)不参与快捷档判断，用"是否命中任一
-// 快捷档"取反来判断当前是否处于自定义范围。
-const QUICK_TIME_RANGE_OPTIONS: ReadonlyArray<{ value: MonitoringTimeRange; labelKey: string }> = [
-  { value: '24h', labelKey: 'monitoring.range_24h' },
-  { value: 'today', labelKey: 'monitoring.range_today' },
-  { value: 'yesterday', labelKey: 'monitoring.range_yesterday' },
-  { value: '7d', labelKey: 'monitoring.range_7d' },
-  { value: '14d', labelKey: 'monitoring.range_14d' },
-  { value: '30d', labelKey: 'monitoring.range_30d' },
-  { value: 'all', labelKey: 'monitoring.range_all' },
-];
-
-const QUICK_TIME_RANGE_VALUES = new Set<MonitoringTimeRange>(
-  QUICK_TIME_RANGE_OPTIONS.map((option) => option.value)
-);
 
 const AUTO_REFRESH_OPTIONS = [
   { value: '0', labelKey: 'monitoring.auto_refresh_off' },
@@ -92,7 +75,7 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
 
 export function MonitoringFiltersPanel({
   timeRange,
-  customRangeCompactLabel,
+  customRange,
   autoRefreshMs,
   selectedAccount,
   selectedProvider,
@@ -113,6 +96,7 @@ export function MonitoringFiltersPanel({
   overallLoading,
   t,
   onTimeRangeChange,
+  onCustomRangeApply,
   onAutoRefreshChange,
   onRefreshAll,
   onAccountFilterChange,
@@ -135,43 +119,18 @@ export function MonitoringFiltersPanel({
     'monitoring.clear_filters'
   );
 
-  const isCustomActive = !QUICK_TIME_RANGE_VALUES.has(timeRange);
-
   return (
     <MonitoringPanel className={styles.toolbarPanel}>
       <div className={styles.controlBar}>
-        <div
-          className={styles.segmentedControl}
-          role="group"
-          aria-label={t('monitoring.filter_time_range')}
-        >
-          {QUICK_TIME_RANGE_OPTIONS.map((option) => {
-            const active = timeRange === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                className={`${styles.segmentButton} ${active ? styles.segmentButtonActive : ''}`}
-                aria-pressed={active}
-                onClick={() => onTimeRangeChange(option.value)}
-              >
-                {t(option.labelKey)}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            className={`${styles.segmentButton} ${styles.timeRangeCustomTrigger} ${
-              isCustomActive ? styles.segmentButtonActive : ''
-            }`}
-            aria-pressed={isCustomActive}
-            aria-haspopup="dialog"
-            onClick={() => onTimeRangeChange('custom')}
-          >
-            <span className={styles.timeRangeCustomTriggerLabel}>{customRangeCompactLabel}</span>
-            <IconChevronDown size={14} className={styles.timeRangeCustomTriggerIcon} />
-          </button>
+        <div className={styles.controlTimeRange}>
+          <UsageTimeRangeControl
+            value={timeRange}
+            customRange={customRange}
+            t={t}
+            ariaLabel={t('monitoring.filter_time_range')}
+            onPresetChange={(range) => onTimeRangeChange(range)}
+            onCustomRangeApply={onCustomRangeApply}
+          />
         </div>
 
         <div className={styles.controlBarSecondaryRow}>

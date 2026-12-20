@@ -68,7 +68,14 @@ describe('server-confirmed attribution for monitoring cursor pages', () => {
     expect(buildScopeFilteredRows(rows, scope, { useServerAttribution: true })).toHaveLength(2);
     const other = { ...scope, account: buildMonitoringAccountFilterValue({ authIndices: ['another'] }) };
     expect(buildScopeFilteredRows(rows, other, { useServerAttribution: true })).toHaveLength(0);
-    expect(buildRangeFilteredRows(rows, 'all', null, 'fixture-2')).toHaveLength(1);
+    expect(
+      buildRangeFilteredRows(
+        rows,
+        'custom',
+        { startMs: 0, endMs: Date.parse('2100-01-01T00:00:00.000Z') },
+        'fixture-2'
+      )
+    ).toHaveLength(1);
   });
 
   it('uses local/display filters for data without confirmation and stale marked data', () => {
