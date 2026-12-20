@@ -2041,6 +2041,11 @@ export function RealtimeEventsPanel({
         return rate !== null && rate < lowCacheHitRateThreshold;
       })
     : pagination.pageItems;
+  // 按当前页实际展示的标题分配列宽，避免未命名、待同步和脱敏行预留标题空间。
+  const showConversationTitles =
+    compactLayout &&
+    accountDisplayMode === 'full' &&
+    displayedRows.some((row) => Boolean(row.conversationTitle?.trim()));
   const actions = (
     <RealtimeEventsPanelActions
       rowCount={rows.length}
@@ -2087,7 +2092,7 @@ export function RealtimeEventsPanel({
             styles.table,
             styles.realtimeTable,
             compactLayout ? styles.realtimeCompactTable : '',
-            compactLayout && accountDisplayMode === 'masked' ? styles.realtimeCompactMasked : '',
+            showConversationTitles ? styles.realtimeCompactWithTitle : '',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -2273,9 +2278,12 @@ export function RealtimeEventsPanel({
                       />
                     )}
                     {conversationMeta || (
-                      <span className={styles.realtimeConversationName}>
-                        {`${t('monitoring.conversation')}: —`}
-                      </span>
+                      <RealtimeSourceNameCell
+                        text={`${t('monitoring.conversation')}: —`}
+                        className={styles.realtimeConversationName}
+                        tooltipId={`${tooltipIdPrefix}-no-session-${row.id}`}
+                        tooltipLines={[t('monitoring.conversation_no_session_hint')]}
+                      />
                     )}
                   </RealtimeCompactSourceCell>
                 </td>

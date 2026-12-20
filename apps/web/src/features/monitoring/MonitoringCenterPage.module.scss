@@ -2659,10 +2659,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .summaryGrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
   .accountOverviewCardGrid {
     grid-template-columns: repeat(2, minmax(360px, 1fr));
   }
@@ -3050,7 +3046,11 @@
   }
 }
 
-// 统计卡片保留原有高度，独立于筛选栏换行，避免平板上八张卡片挤成一列。
+// 概览保留八张等高卡，窄屏依次排为四列、两列或单列。
+@container monitoring-page (max-width: 1120px) {
+  .summaryGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 @container monitoring-page (max-width: 640px) {
   .summaryGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3229,7 +3229,7 @@
   }
 }
 
-// 密度方案仅由本地预览参数启用；行高使用内容最小高度，不裁剪明细或状态。
+// 紧凑表按内容设置最小行高，不裁剪明细或状态。
 .table.realtimeTable.realtimeCompactTable {
   // 先保证完整日期和速度单位可读，宽度不足时滚动而不是压缩字段。
   // 以下为各列「内容所需」的基础宽度（窄屏横滚时的实际列宽）；宽屏富余按下方规则分配。
@@ -3251,11 +3251,11 @@
   --realtime-col-cache: 86px;
   --realtime-col-cost: 72px;
   // 来源列合并账号、Key 和对话。手机上给固定时间列留足空间，长文本截断后可展开。
-  --realtime-source-width: 248px;
-  --realtime-source-limit: 310px;
-  &.realtimeCompactMasked {
-    --realtime-source-width: 190px;
-    --realtime-source-limit: 190px;
+  --realtime-source-width: 180px;
+  --realtime-source-limit: var(--realtime-source-width);
+  &.realtimeCompactWithTitle {
+    --realtime-source-width: 248px;
+    --realtime-source-limit: 310px;
   }
 
   // 中等宽度收紧单元格内边距，横滚至花费时为前面的状态和速度留出空间。
@@ -3574,48 +3574,9 @@
 .summaryToggle[aria-expanded='true'] svg, .moreActions[aria-expanded='true'] svg,
 .toolbarPanel .filterToggleChip[aria-expanded='true'] svg:last-child { transform: rotate(180deg); }
 .page .summarySection { gap: 5px; }
-.summaryCompact {
-  min-width: 0;
-  .summaryGrid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-auto-rows: auto;
-    gap: 0;
-    border-radius: 12px;
-    border: 1px solid var(--monitor-line);
-    background: var(--monitor-surface);
-  }
-  .summaryCard {
-    padding: 9px 12px;
-    border: 0;
-    border-radius: 0;
-    gap: 3px;
-    min-height: 0;
-    background: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
-    &:hover { transform: none; box-shadow: none; }
-  }
-  .summaryCardChart, .summaryMeta { display: none; }
-  .summaryIcon { width: 18px; height: 18px; flex-basis: 18px; border-radius: 5px; }
-  .summaryIcon svg { width: 13px; height: 13px; }
-  .summaryLabel { font-size: 12px; }
-  .summaryCardBody { margin-top: 0; }
-  .summaryCard .summaryValue { font-size: 17px; line-height: 1.3; font-variant-numeric: tabular-nums; }
-  .summaryCardHeader { min-width: 0; }
-}
 .page .autoRefreshSelectTrigger,
 .page .accountOverviewSortSelectTrigger,
 .page .pageSizeSelectTrigger { padding-inline-end: 8px !important; }
-@container monitoring-page (min-width: 1051px) {
-  .summaryCompact .summaryCard {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    padding-block: 12px;
-    flex-wrap: wrap;
-    .summaryValue { white-space: nowrap; }
-  }
-}
 @container monitoring-page (min-width: 1150px) {
   .page .toolbarPanel .segmentedControl { justify-self: start; max-width: 42cqw; }
   .page .toolbarPanel .controlBar {
@@ -3656,11 +3617,6 @@
 }
 
 @container monitoring-page (max-width: 1050px) {
-  .summaryCompact .summaryGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .summaryCompact .summaryCard { padding: 6px 10px; }
-  @container monitoring-page (min-width: 700px) {
-    .summaryCompact .summaryGrid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  }
   .page .monitorActionBar {
     flex-flow: row wrap;
     .moreActions { display: inline-flex; }
@@ -3706,12 +3662,6 @@
     .refreshButtonLabel { display: none; }
     .refreshButton { padding: 0 9px; width: auto; flex: none; }
     .clearButton { width: auto; padding: 0 8px; }
-  }
-  .summaryCompact {
-    .summaryCard { padding: 5px; gap: 1px; }
-    .summaryCard .summaryValue { font-size: 13px; }
-    .summaryLabel { font-size: 11px; }
-    .summaryIcon { display: none; }
   }
   .dataPanel .realtimeHeaderActions > span { display: none; }
   .page .toolbarPanel .segmentedControl { scrollbar-width: thin; }
