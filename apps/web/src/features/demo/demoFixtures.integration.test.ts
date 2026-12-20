@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getDemoAuthFiles, getDemoMonitoringAnalytics } from './demoFixtures';
 
 describe('integrated synthetic demo fixtures', () => {
-  it('keeps fictional credentials without per-account scheduling previews', () => {
+  it('keeps fictional credentials with only synthetic (non-production) scheduling previews', () => {
     const response = getDemoAuthFiles();
     const names = response.files.map((file) => file.name);
     expect(response.total).toBe(response.files.length);
@@ -16,9 +16,15 @@ describe('integrated synthetic demo fixtures', () => {
         'claude-extra-usage-03.json',
       ])
     );
-    expect(
-      response.files.find((file) => file.name === 'claude-default-04.json')?.account_scheduling
-    ).toBeUndefined();
+    // claude demo 号的养号调度面板需要锚点候选，故恢复合成的 account_scheduling。隐私约束保持：
+    // 必须是「相对当前时间、恒为过去」的合成时间戳（不是从生产导出的真实账号时间），避免泄漏。
+    const scheduling = response.files.find(
+      (file) => file.name === 'claude-default-04.json'
+    )?.account_scheduling;
+    expect(scheduling).toBeDefined();
+    const lastActivity = scheduling?.anchor_candidates?.last_activity_at;
+    expect(lastActivity).toBeTruthy();
+    expect(Date.parse(lastActivity as string)).toBeLessThanOrEqual(Date.now());
   });
   it('keeps upstream request metadata and fork telemetry in the same bounded request clock', () => {
     const now = Date.now();

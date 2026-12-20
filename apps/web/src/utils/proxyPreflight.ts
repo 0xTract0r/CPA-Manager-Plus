@@ -13,6 +13,7 @@ import {
   type ProxyProbeReason,
   type ProxyProbeResult,
 } from '@/services/api/proxyProbe';
+import type { ApiClientRequestScope } from '@/services/api/client';
 
 /** 允许的代理 scheme（与各入口现有 validateProxyUrl 保持一致）。 */
 const PROXY_URL_ALLOWED_SCHEMES = new Set(['http', 'https', 'socks5', 'socks5h']);
@@ -68,8 +69,13 @@ export interface RunProxyPreflightOptions {
   formatValidator?: (proxyUrl: string) => ProxyFormatCheck;
   /** i18n 文案解析：传 reason 返回本地化字符串；返回空则回退中文字面。 */
   translate?: (reason: ProxyProbeReason) => string | undefined;
-  /** 探针实现（默认真实 probeProxyConnectivity）；便于测试注入。 */
-  probe?: (proxyUrl: string) => Promise<ProxyProbeResult>;
+  /** 探针实现（默认真实 probeProxyConnectivity）；便于测试注入。第二参透传 requestScope。 */
+  probe?: (proxyUrl: string, requestScope?: ApiClientRequestScope) => Promise<ProxyProbeResult>;
+  /**
+   * 连通性探针的请求 scope（apiBase + managementKey）。透传给 probe，使探针打到当前连接对应的
+   * 后端实例（而非全局默认实例）；缺省时走 probeProxyConnectivity 的无 scope 分支（全局 apiClient）。
+   */
+  requestScope?: ApiClientRequestScope;
   /**
    * 代理输入的「变更前原值」。当传入、且当前非空 proxyUrl 与其（去除首尾空白后）逐字符相同，
    * 视为「未变更」：该值此前已校验 / 已落库，直接放行——跳过格式与连通性探针，避免用户仅改无关
@@ -119,7 +125,12 @@ export async function runProxyPreflight(
   }
 
   const probeFn = options.probe ?? probeProxyConnectivity;
-  const probe = await probeFn(proxyUrl.trim());
+  // 仅当传入 requestScope 时才带第二参，保持无 scope 调用方（及其既有单参调用约定）不变；
+  // 有 scope 时透传给探针，使其打到当前连接对应的后端实例。
+  const probe =
+    options.requestScope !== undefined
+      ? await probeFn(proxyUrl.trim(), options.requestScope)
+      : await probeFn(proxyUrl.trim());
   return {
     ok: probe.ok,
     exitIp: probe.exitIp,

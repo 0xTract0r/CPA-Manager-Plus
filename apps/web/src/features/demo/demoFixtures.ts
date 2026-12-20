@@ -638,6 +638,19 @@ const demoScaleAuthFiles: AuthFileItem[] = Array.from({ length: 34 }, (_, index)
     failed: index % 9,
     ...(provider === 'claude'
       ? {
+          account_scheduling: {
+            subscription_tier: 'unknown',
+            tier_source: 'auto' as const,
+            rate_scale: 1,
+            // 相对当前时间、恒为过去的「最近活动」候选：任意 claude 号（含规模化生成账号）
+            // 打开调度面板都至少有一个候选，满足面板 max=now 禁未来。
+            anchor_candidates: {
+              last_activity_at: new Date(now() - (index + 2) * day).toISOString(),
+            },
+            sessions_total: index + 3,
+            sessions_active: index % 3,
+            sessions_closed: index + 3 - (index % 3),
+          },
         }
       : {}),
   };
@@ -1087,6 +1100,22 @@ const demoAuthFiles: AuthFilesResponse = {
         success: 1520,
         failed: 9,
         recent_requests: demoRecentRequests(10, { failureEvery: 10, surgeEvery: 8 }),
+        account_scheduling: {
+          subscription_tier: 'max_20x',
+          tier_source: 'auto',
+          rate_scale: 1,
+          warmup: { stage: 'mature', mature: true, age_days: 47 },
+          first_production_at: new Date(now() - 47 * day).toISOString(),
+          // 候选锚点齐全 → 首次投产控件展示「最近活动 / 首次认证 / 当前时间」三个
+          // 一键候选。用相对当前时间（不写死会过期的日期）。
+          anchor_candidates: {
+            last_activity_at: new Date(now() - 5 * day).toISOString(),
+            first_auth_at: new Date(now() - 8 * day).toISOString(),
+          },
+          sessions_total: 15,
+          sessions_active: 3,
+          sessions_closed: 12,
+        },
         account: 'Research Team',
         label: 'Claude Team',
         priority: 80,
@@ -1242,6 +1271,21 @@ const demoAuthFiles: AuthFilesResponse = {
         success: 934,
         failed: 18,
         recent_requests: demoRecentRequests(7, { failureEvery: 8, failureSize: 2 }),
+        account_scheduling: {
+          subscription_tier: 'max_5x',
+          tier_source: 'auto',
+          rate_scale: 0.6,
+          warmup: { stage: 'ramp-2', mature: false, age_days: 4 },
+          first_production_at: new Date(now() - 4 * day).toISOString(),
+          // 只有「最近活动」候选（缺 first_auth_at）→ 首次投产控件只渲染「最近活动 /
+          // 当前时间」两个按钮，演示某候选缺失时该按钮优雅降级不渲染。
+          anchor_candidates: {
+            last_activity_at: new Date(now() - 5 * day).toISOString(),
+          },
+          sessions_total: 9,
+          sessions_active: 2,
+          sessions_closed: 7,
+        },
         account: 'Batch Research',
         label: 'Claude Batch',
         priority: 60,
@@ -1259,6 +1303,13 @@ const demoAuthFiles: AuthFilesResponse = {
         account: 'Overage Research',
         label: 'Claude Extra Usage',
         account_snapshot: 'Overage Research',
+        account_scheduling: {
+          subscription_tier: 'unknown',
+          tier_source: 'auto',
+          rate_scale: 1,
+          // 仅「最近活动」候选（相对当前时间、为过去）→ 任意 claude 号打开都至少有一个候选。
+          anchor_candidates: { last_activity_at: new Date(now() - 4 * hour).toISOString() },
+        },
         priority: 55,
         plan_type: 'pro',
         success: 612,
@@ -1453,6 +1504,22 @@ const demoAuthFiles: AuthFilesResponse = {
           [3, 0],
         ]),
         // Demo 账号 C：Pro + 已成熟（warmup.mature=true → 不渲染养号徽标）+ 会话数。
+        account_scheduling: {
+          subscription_tier: 'pro',
+          tier_source: 'auto',
+          rate_scale: 1,
+          warmup: { stage: 'mature', mature: true, age_days: 33 },
+          first_production_at: new Date(now() - 33 * day).toISOString(),
+          // 候选锚点齐全 → 首次投产控件展示「最近活动 / 首次认证 / 当前时间」三个
+          // 一键候选。用相对当前时间（不写死会过期的日期）。
+          anchor_candidates: {
+            last_activity_at: new Date(now() - 5 * day).toISOString(),
+            first_auth_at: new Date(now() - 9 * day).toISOString(),
+          },
+          sessions_total: 6,
+          sessions_active: 1,
+          sessions_closed: 5,
+        },
       },
       {
         name: 'claude-default-04.json',
@@ -1487,6 +1554,22 @@ const demoAuthFiles: AuthFilesResponse = {
         ]),
         // Demo 账号 D：读不出档（subscription_tier 非已知枚举 → 前端归一为 unknown，
         // claude 账号仍渲染「套餐: 未知」而非留白）+ 养号中（mature=false）+ 会话数。
+        account_scheduling: {
+          subscription_tier: 'default_claude_ai',
+          tier_source: 'auto',
+          rate_scale: 1,
+          warmup: { stage: 'cold', mature: false, age_days: 1 },
+          first_production_at: new Date(now() - 1 * day).toISOString(),
+          // 候选锚点齐全 → 首次投产控件展示「最近活动 / 首次认证 / 当前时间」三个
+          // 一键候选（新号，用较近的相对当前时间，不写死会过期的日期）。
+          anchor_candidates: {
+            last_activity_at: new Date(now() - 2 * day).toISOString(),
+            first_auth_at: new Date(now() - 3 * day).toISOString(),
+          },
+          sessions_total: 4,
+          sessions_active: 1,
+          sessions_closed: 3,
+        },
       },
       {
         name: 'gemini-batch-02.json',

@@ -1265,6 +1265,9 @@ export function useAuthFilesAccountSettings(
           formatValidator: () => ({ valid: true }),
           translate: (reason) => t(`proxy_preflight.reason_${reason}`),
           previousProxyUrl: editor.proxyUrlBaseline,
+          // 探针打到当前账号连接对应的后端实例（透传本会话 requestScope），
+          // 恢复「账号设置代理连通性探针 scope 到当前连接」的前端便利。
+          requestScope: session.requestScope,
         });
         if (!isSaveCurrent()) return;
         if (!preflight.ok) {

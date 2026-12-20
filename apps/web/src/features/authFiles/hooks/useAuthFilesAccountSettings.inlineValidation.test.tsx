@@ -77,6 +77,8 @@ function HookHarness({
   accounts: AuthFileItem[];
 }) {
   const hook = useAuthFilesAccountSettings({
+    // 保存走「身份已核验 + requestScope 非空」门（hook L1104）；缺 requestScope 会在探针前短路返回。
+    requestScope: { apiBase: 'http://demo.local', managementKey: 'demo-key' },
     disableControls: false,
     loadFiles: vi.fn().mockResolvedValue(undefined),
     loadKeyStats: vi.fn().mockResolvedValue(undefined),
