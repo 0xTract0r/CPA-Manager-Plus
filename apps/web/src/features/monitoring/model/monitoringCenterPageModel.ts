@@ -728,7 +728,7 @@ export const buildTokenSummary = (summary: MonitoringSummary, locale: string, t:
     { key: 'uncached', label: t('monitoring.token_uncached_input'), count: uncachedInputTokens },
   ] as const;
 
-  return {
+  const details = {
     total: amount(t('monitoring.token_usage_total'), summary.totalTokens),
     input: {
       ...amount(t('monitoring.realtime_input_total'), inputSideTokens),
@@ -756,6 +756,47 @@ export const buildTokenSummary = (summary: MonitoringSummary, locale: string, t:
         fraction: inputSideTokens > 0 ? count / inputSideTokens : 0,
       })),
   };
+
+  // 概览和详情共用归一化后的输入及命中率，缓存量直接取后端汇总，不能再次加上读写。
+  const { total, input, output, reasoning, cached, rate } = details;
+  const mix = (value: string | null) => value ? `${t('monitoring.of_token_mix')} ${value}` : '--';
+  const cards: SummaryCardProps[] = [
+    {
+      ...total,
+      label: shortLabel(t, 'monitoring.total_tokens_short', 'monitoring.total_tokens'),
+      fullLabel: total.label,
+      meta: `${t('monitoring.reasoning_tokens')} ${reasoning.value}`,
+      variant: 'secondary',
+      icon: 'tokens',
+      accent: 'indigo',
+    },
+    {
+      ...input,
+      label: input.shortLabel,
+      fullLabel: input.label,
+      meta: mix(input.share),
+      variant: 'secondary',
+      icon: 'input',
+      accent: 'cyan',
+    },
+    {
+      ...output,
+      fullLabel: t('monitoring.output_tokens'),
+      meta: mix(output.share),
+      variant: 'secondary',
+      icon: 'output',
+      accent: 'violet',
+    },
+    {
+      ...rate,
+      meta: `${t('monitoring.token_cache_usage')} ${cached.value}`,
+      extra: `${cached.label} ${cached.valueTitle}`,
+      variant: 'secondary',
+      icon: 'cache',
+      accent: 'teal',
+    },
+  ];
+  return { ...details, cards };
 };
 
 export type TokenSummary = ReturnType<typeof buildTokenSummary>;

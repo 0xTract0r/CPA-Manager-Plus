@@ -88,6 +88,7 @@ export type SummaryCardProps = {
   value: string;
   valueTitle?: string;
   meta: string;
+  extra?: string;
   tone?: MonitoringStatusTone;
   variant?: 'primary' | 'secondary';
   icon?: SummaryCardIcon;
@@ -179,6 +180,7 @@ export function SummaryCard({
   value,
   valueTitle,
   meta,
+  extra,
   tone,
   variant = 'primary',
   icon,
@@ -208,7 +210,7 @@ export function SummaryCard({
         </span>
       </div>
       <div className={styles.summaryCardBody}>
-        <SummaryValue label={resolvedLabel} value={value} valueTitle={valueTitle} tone={tone} />
+        <SummaryValue label={resolvedLabel} value={value} valueTitle={valueTitle} tone={tone} extra={extra} />
         <span className={styles.summaryMeta} title={meta}>
           {meta}
         </span>

@@ -119,19 +119,12 @@ export function MonitoringSummarySection({
   updating = false,
   firstLoad = false,
 }: MonitoringSummarySectionProps) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const gridId = useId();
-  const compact = Boolean(detailsLabel && tokenSummary && !expanded);
-  const cards: SummaryCardProps[] =
-    compact && tokenSummary
-      ? [
-          ...primaryCards,
-          { ...tokenSummary.total, meta: '', icon: 'tokens', accent: 'indigo' },
-          { ...tokenSummary.rate, meta: '', icon: 'cache', accent: 'teal' },
-        ]
-      : primaryCards;
-  const showUsage = tokenSummary && !compact;
-  const gridClass = `${styles.summaryGrid} ${compact ? '' : styles.summaryPrimaryGrid}`;
+  const overview = Boolean(detailsLabel && tokenSummary && !expanded);
+  const cards = overview && tokenSummary ? [...primaryCards, ...tokenSummary.cards] : primaryCards;
+  const showUsage = tokenSummary && !overview;
+  const gridClass = `${styles.summaryGrid} ${overview ? '' : styles.summaryPrimaryGrid}`;
 
   return (
     <section className={styles.summarySection}>
@@ -150,12 +143,12 @@ export function MonitoringSummarySection({
           </button>
         )}
       </div>
-      <div id={gridId} className={compact ? styles.summaryCompact : undefined}>
+      <div id={gridId}>
         {firstLoad ? (
           <div className={gridClass} aria-hidden="true">
             {cards.length > 0
               ? cards.map((card, index) => (
-                  <Skeleton key={card.label || index} height={compact ? 46 : 112} />
+                  <Skeleton key={card.label || index} height={112} />
                 ))
               : Array.from({ length: 4 }, (_, index) => <Skeleton key={index} height={112} />)}
             {showUsage && (

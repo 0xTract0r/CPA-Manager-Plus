@@ -402,6 +402,20 @@
     font-size: 24px;
   }
 
+  // 八列布局下，较长的本地化标题可在图标旁换行。
+  .summaryCardSecondary .summaryLabel {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  // 最后一张缓存卡靠右，精确用量浮层向左展开，避免超出窗口。
+  .summaryCardSecondary:last-child .summaryValueTooltip {
+    left: auto;
+    right: 0;
+    &::after { left: auto; right: 16px; }
+  }
+
   .summaryMeta {
     margin-top: 5px;
     color: var(--monitor-muted);

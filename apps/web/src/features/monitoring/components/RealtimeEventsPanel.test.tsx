@@ -706,13 +706,26 @@ describe('RealtimeEventsPanel', () => {
       }
       const full = renderPanel(row, { accountDisplayMode: 'full' });
       for (const secret of secrets) expect(full).toContain(secret);
-      // 紧凑表脱敏时挂 realtimeCompactMasked（合并来源列收窄、不吃宽屏富余），完整模式不挂；
-      // 普通 13 列两种模式都不挂紧凑列宽类。
+      // 仅紧凑布局的明文标题可以撑宽来源列。
       const tableClass = (markup: string) => markup.match(/<table class="([^"]*)"/)?.[1] ?? '';
-      expect(tableClass(hidden).includes(styles.realtimeCompactMasked)).toBe(compact);
+      expect(tableClass(hidden)).not.toContain(styles.realtimeCompactWithTitle);
       expect(tableClass(hidden).includes(styles.realtimeCompactTable)).toBe(compact);
-      expect(tableClass(full)).not.toContain(styles.realtimeCompactMasked);
+      expect(tableClass(full).includes(styles.realtimeCompactWithTitle)).toBe(compact);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each(['', 'codex:pending'])('keeps the source narrow without a title (session=%s)', (sessionId) => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const markup = renderPanel(baseRow({ sessionId }), { accountDisplayMode: 'full' });
+      expect(markup).toContain(styles.realtimeCompactTable);
+      expect(markup).not.toContain(styles.realtimeCompactWithTitle);
+      expect(markup).toContain(
+        sessionId ? 'monitoring.conversation_pending_hint' : 'monitoring.conversation_no_session_hint'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('keeps a long realtime source name constrained and exposes the full name via an overflow tooltip', () => {
