@@ -35,6 +35,7 @@ import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { providersApi } from '@/services/api';
 import { useAuthStore, useConfigStore, useNotificationStore, useThemeStore } from '@/stores';
 import type { CloakConfig, GeminiKeyConfig, OpenAIProviderConfig, ProviderKeyConfig } from '@/types';
+import { PrivateCCRoute } from './PrivateCCRoute';
 import styles from './AiProvidersPage.module.scss';
 
 const PROVIDER_TABLE_DEFAULT_PAGE_SIZE = 10;
@@ -1294,6 +1295,7 @@ export function AiProvidersPage() {
             disabled={actionsDisabled}
             resolvedTheme={resolvedTheme}
             onAdd={handleAdd}
+            extraAction={__DEMO_SITE__ ? null : <PrivateCCRoute disabled={actionsDisabled} />}
             onHealthCheck={() => setHealthCheckOpen(true)}
             healthCheckDisabled={visibleRows.length === 0}
           />
