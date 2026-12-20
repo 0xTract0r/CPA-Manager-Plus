@@ -227,6 +227,8 @@ type Summary struct {
 	InputTokens           int64    `json:"input_tokens"`
 	OutputTokens          int64    `json:"output_tokens"`
 	CachedTokens          int64    `json:"cached_tokens"`
+	CacheHitTokens        int64    `json:"cache_hit_tokens"`
+	CacheInputTokens      int64    `json:"cache_input_tokens"`
 	CacheReadTokens       int64    `json:"cache_read_tokens"`
 	CacheCreationTokens   int64    `json:"cache_creation_tokens"`
 	ReasoningTokens       int64    `json:"reasoning_tokens"`
@@ -616,6 +618,8 @@ type EventsResponse struct {
 }
 
 type EventRow struct {
+	SessionID              string                        `json:"session_id,omitempty"`
+	ConversationTitle      string                        `json:"conversation_title,omitempty"`
 	RequestID              string                        `json:"request_id,omitempty"`
 	EventHash              string                        `json:"event_hash"`
 	TimestampMS            int64                         `json:"timestamp_ms"`
@@ -674,7 +678,10 @@ func (s *Service) analytics(ctx context.Context, req Request, progress func(int,
 	if err != nil {
 		return Response{}, err
 	}
-	filter := buildFilter(req)
+	filter, err := s.analyticsFilter(ctx, req)
+	if err != nil {
+		return Response{}, err
+	}
 	if prices == nil {
 		prices, err = s.store.LoadModelPrices(ctx)
 		if err != nil {
@@ -1218,6 +1225,18 @@ func (s *Service) HeaderSnapshots(ctx context.Context, req HeaderSnapshotsReques
 	}, nil
 }
 
+func (s *Service) analyticsFilter(ctx context.Context, req Request) (store.AnalyticsFilter, error) {
+	filter := buildFilter(req)
+	if strings.TrimSpace(filter.SearchQuery) != "" {
+		ids, err := s.store.Settings.SearchConversationIDs(ctx, filter.SearchQuery)
+		if err != nil {
+			return filter, err
+		}
+		filter.SearchSessionIDs = ids
+	}
+	return filter, nil
+}
+
 func buildFilter(req Request) store.AnalyticsFilter {
 	includeFailed := true
 	if req.Filters.IncludeFailed != nil {
@@ -1364,6 +1383,8 @@ func buildSummary(series store.UsageSeries, rolling store.Aggregate, taskCount, 
 		InputTokens:           agg.InputTokens,
 		OutputTokens:          agg.OutputTokens,
 		CachedTokens:          agg.CachedTokens,
+		CacheHitTokens:        agg.CacheHitTokens,
+		CacheInputTokens:      agg.CacheInputTokens,
 		CacheReadTokens:       agg.CacheReadTokens,
 		CacheCreationTokens:   agg.CacheCreationTokens,
 		ReasoningTokens:       agg.ReasoningTokens,
@@ -2554,6 +2575,8 @@ func buildEvents(page store.EventsPage, totalCount int64) *EventsResponse {
 	items := make([]EventRow, 0, len(page.Items))
 	for _, item := range page.Items {
 		items = append(items, EventRow{
+			SessionID:              item.SessionID,
+			ConversationTitle:      item.ConversationTitle,
 			RequestID:              item.RequestID,
 			EventHash:              item.EventHash,
 			TimestampMS:            item.TimestampMS,

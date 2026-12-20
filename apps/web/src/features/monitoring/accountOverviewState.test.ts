@@ -132,7 +132,7 @@ describe('accountOverviewState', () => {
     });
   });
 
-  it('resolves masked and full account labels with full account tooltip text', () => {
+  it('keeps raw identity out of masked labels and tooltips', () => {
     const row = createAccountRow({
       account: 'very-long-account-name@example.com',
       displayAccount: 'very-long-account-name@example.com',
@@ -141,9 +141,9 @@ describe('accountOverviewState', () => {
 
     expect(resolveAccountDisplayText(row, 'masked')).toMatchObject({
       primary: 'ver***@example.com',
-      fullAccount: 'very-long-account-name@example.com',
+      fullAccount: 'ver***@example.com',
     });
-    expect(resolveAccountDisplayText(row, 'masked').title).toContain(
+    expect(resolveAccountDisplayText(row, 'masked').title).not.toContain(
       'very-long-account-name@example.com'
     );
     expect(resolveAccountDisplayText(row, 'full')).toMatchObject({
@@ -160,8 +160,8 @@ describe('accountOverviewState', () => {
     });
 
     expect(resolveAccountDisplayText(row, 'masked')).toMatchObject({
-      primary: 'Primary Channel',
-      secondary: 'acc***@example.com',
+      primary: 'acc***@example.com',
+      secondary: '',
     });
     expect(resolveAccountDisplayText(row, 'full')).toMatchObject({
       primary: 'Primary Channel',

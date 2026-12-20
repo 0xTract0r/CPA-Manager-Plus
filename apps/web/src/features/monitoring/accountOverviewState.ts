@@ -1,6 +1,7 @@
 import type { AuthFileItem } from '@/types';
 import { buildMonitoringAccountKey } from './model/base';
 import type { SourceProviderEnabledState } from '@/types/sourceInfo';
+import { maskAccountEmail, readEmailLike } from '@/utils/accountIdentity';
 import { isDisabledAuthFile } from '@/utils/quota';
 import { normalizeRecentRequestAuthIndex, type StatusBarData } from '@/utils/recentRequests';
 import type {
@@ -213,10 +214,14 @@ export const resolveAccountDisplayText = (
   displayMode: AccountDisplayMode
 ) => {
   const fullAccount = firstReadableAccountValue(row.account, row.displayAccount);
-  const maskedAccount =
-    displayMode === 'masked'
-      ? firstReadableAccountValue(row.accountMasked, row.account, row.displayAccount)
-      : fullAccount;
+  if (displayMode === 'masked') {
+    // 备注、authLabel、渠道别名都可能携带身份；脱敏只展示安全账号标识。
+    const candidate = firstReadableAccountValue(row.accountMasked, row.account);
+    const primary = readEmailLike(candidate) && !candidate.includes('*') ? maskAccountEmail(candidate) : candidate || '••••';
+    return { primary, secondary: '', fullAccount: primary, title: primary };
+  }
+
+  const maskedAccount = fullAccount;
   const configuredPrimary = firstReadableAccountValue(row.displayAccount, row.account);
   const primaryIsAccount =
     !configuredPrimary ||

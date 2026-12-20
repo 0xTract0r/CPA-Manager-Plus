@@ -19,6 +19,8 @@ const usageCatchUpCursorKey = "usage_catchup_cursor_v1"
 const usageCatchUpStatusKey = "usage_catchup_status_v1"
 
 type Repository interface {
+	SearchConversationIDs(context.Context, string) ([]string, error)
+	SaveConversationTitles(context.Context, []ConversationTitle) error
 	SaveManagerConfig(ctx context.Context, cfg model.ManagerConfig) error
 	LoadManagerConfig(ctx context.Context) (model.ManagerConfig, bool, error)
 	SaveAutomationSettings(ctx context.Context, settings model.AutomationSettings) (model.AutomationSettings, error)

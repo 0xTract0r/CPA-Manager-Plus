@@ -18,6 +18,8 @@ type Aggregate struct {
 	OutputTokens        int64
 	ReasoningTokens     int64
 	CachedTokens        int64
+	CacheHitTokens      int64
+	CacheInputTokens    int64
 	CacheReadTokens     int64
 	CacheCreationTokens int64
 	TotalTokens         int64

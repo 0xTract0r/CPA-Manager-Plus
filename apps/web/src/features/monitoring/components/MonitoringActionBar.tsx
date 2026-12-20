@@ -1,8 +1,10 @@
+import { useId, useState } from 'react';
 import type { ChangeEvent, ReactNode, RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/DropdownMenu';
 import {
+  IconChevronDown,
   IconDownload,
   IconExternalLink,
   IconFileText,
@@ -95,6 +97,8 @@ export function MonitoringActionBar({
 
   // 展示"当前正在同步的批次序号"，而非"已完成批数"：首批长跑时已完成批数恒为 0，
   // 显示"第 0 批"会让用户误以为卡死；+1 后展示当前批次，取消中则不再递增。
+  const actionGroupId = useId();
+  const [actionsOpen, setActionsOpen] = useState(false);
   const syncProgressLabel = usageSyncProgress
     ? t('usage_stats.sync_core_history_progress', {
         added: usageSyncProgress.added,
@@ -109,7 +113,17 @@ export function MonitoringActionBar({
       className={`${styles.actionBar} ${styles.monitorActionBar}`}
       aria-label={t('common.action')}
     >
-      <div className={styles.actionGroup}>
+      <button
+        type="button"
+        className={styles.moreActions}
+        aria-expanded={actionsOpen || usageSyncingFromCore}
+        aria-controls={actionGroupId}
+        disabled={usageSyncingFromCore}
+        onClick={() => setActionsOpen(!actionsOpen)}
+      >
+        {t('common.action')} <IconChevronDown size={14} />
+      </button>
+      <div className={styles.actionGroup} id={actionGroupId}>
         <button
           type="button"
           className={`${styles.actionButton} ${styles.actionButtonPrimary}`}

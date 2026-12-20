@@ -112,6 +112,8 @@ export interface UsageResponseHeaderMetadata {
 }
 
 export interface UsageDetail {
+  session_id?: string;
+  conversation_title?: string;
   telemetry?: RequestTelemetry;
   timestamp: string;
   source: string;
@@ -819,10 +821,7 @@ export function calculateCost(
   const price = configuredPrice
     ? {
         ...configuredPrice,
-        prompt: isConfiguredPriceValue(
-          configuredPrice.prompt,
-          configuredPrice.promptConfigured
-        )
+        prompt: isConfiguredPriceValue(configuredPrice.prompt, configuredPrice.promptConfigured)
           ? Number(configuredPrice.prompt)
           : (behaviorFallback?.prompt ?? 0),
         completion: isConfiguredPriceValue(

@@ -348,3 +348,13 @@ describe('buildEventRows', () => {
     expect(idsBeforePrepend[0]).not.toMatch(/-\d+$/);
   });
 });
+
+it('carries title and session without changing row identity or metrics', () => {
+  const [original] = buildRows();
+  const [named] = buildRows({ session_id: 'codex:one', conversation_title: '并发对话 A' });
+  expect(named.conversationTitle).toBe('并发对话 A');
+  expect(named.sessionId).toBe('codex:one');
+  expect(named.id).toBe(original.id);
+  expect(named.inputTokens).toBe(original.inputTokens);
+  expect(named.failed).toBe(original.failed);
+});

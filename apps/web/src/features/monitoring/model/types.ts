@@ -155,6 +155,8 @@ export type MonitoringFailureRow = {
 };
 
 export type MonitoringEventRow = {
+  sessionId?: string;
+  conversationTitle?: string;
   telemetry?: RequestTelemetry;
   id: string;
   timestamp: string;
@@ -216,6 +218,8 @@ export type MonitoringEventRow = {
 };
 
 export type MonitoringSummary = {
+  cacheHitTokens?: number;
+  cacheInputTokens?: number;
   totalCalls: number;
   successCalls: number;
   failureCalls: number;

@@ -7,16 +7,12 @@ import { MonitoringSummarySection } from './MonitoringSummarySection';
 const primaryCards: SummaryCardProps[] = [
   { label: 'Total calls', value: '1,234', meta: 'meta' },
   { label: 'Success rate', value: '99%', meta: 'meta' },
-];
-const secondaryCards: SummaryCardProps[] = [
   { label: 'Estimated Cost', value: '$1.23', meta: 'meta' },
 ];
 
 describe('MonitoringSummarySection loading feedback', () => {
   it('renders cards directly with no overlay/skeleton markup when idle', () => {
-    const html = renderToStaticMarkup(
-      <MonitoringSummarySection primaryCards={primaryCards} secondaryCards={secondaryCards} />
-    );
+    const html = renderToStaticMarkup(<MonitoringSummarySection primaryCards={primaryCards} />);
 
     expect(html).toContain('Total calls');
     expect(html).toContain('Estimated Cost');
@@ -26,11 +22,7 @@ describe('MonitoringSummarySection loading feedback', () => {
 
   it('dims stale cards and shows the updating overlay on refetch (updating=true)', () => {
     const html = renderToStaticMarkup(
-      <MonitoringSummarySection
-        primaryCards={primaryCards}
-        secondaryCards={secondaryCards}
-        updating
-      />
+      <MonitoringSummarySection primaryCards={primaryCards} updating />
     );
 
     // 旧卡片内容仍需保留在原位（变暗展示，不清空）。
@@ -43,7 +35,7 @@ describe('MonitoringSummarySection loading feedback', () => {
 
   it('renders skeleton placeholders instead of cards on first load with no snapshot yet', () => {
     const html = renderToStaticMarkup(
-      <MonitoringSummarySection primaryCards={primaryCards} secondaryCards={secondaryCards} firstLoad />
+      <MonitoringSummarySection primaryCards={primaryCards} firstLoad />
     );
 
     // 首屏无数据：不应该把（可能是零值/占位）卡片渲染出来。
@@ -53,21 +45,14 @@ describe('MonitoringSummarySection loading feedback', () => {
   });
 
   it('renders a fallback skeleton grid on first load even when no cards were built yet', () => {
-    const html = renderToStaticMarkup(
-      <MonitoringSummarySection primaryCards={[]} secondaryCards={[]} firstLoad />
-    );
+    const html = renderToStaticMarkup(<MonitoringSummarySection primaryCards={[]} firstLoad />);
 
     expect(html).toContain(styles.summaryGrid);
   });
 
   it('firstLoad takes precedence over updating (both true should still show skeleton, not overlay)', () => {
     const html = renderToStaticMarkup(
-      <MonitoringSummarySection
-        primaryCards={primaryCards}
-        secondaryCards={secondaryCards}
-        updating
-        firstLoad
-      />
+      <MonitoringSummarySection primaryCards={primaryCards} updating firstLoad />
     );
 
     expect(html).not.toContain('Total calls');

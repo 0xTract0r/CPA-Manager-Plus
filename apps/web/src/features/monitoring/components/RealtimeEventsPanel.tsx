@@ -16,6 +16,7 @@ import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/Button';
 import { AccountEmailReveal } from '@/components/ui/AccountIdentity';
 import {
+  IconChartLine,
   IconChevronDown,
   IconCopy,
   IconDownload,
@@ -33,7 +34,7 @@ import { MonitoringPanel } from '@/features/monitoring/components/MonitoringPane
 import { RequestLogViewer } from '@/features/monitoring/components/RequestLogViewer';
 import { hasOverflowingContent } from '@/features/monitoring/components/contentTooltip';
 import { formatPercent } from '@/features/monitoring/components/accountOverviewPresentation';
-import { computeCacheHitRate } from '@/features/monitoring/model/monitoringCenterPageModel';
+import { computeCacheHitRate, computeCacheTokenBreakdown } from '@/features/monitoring/model/monitoringCenterPageModel';
 import { buildRealtimeSourceDisplay } from '@/features/monitoring/realtimeSourceDisplay';
 import type { MonitoringEventRow } from '@/features/monitoring/hooks/useMonitoringData';
 import type { AccountDisplayMode } from '@/features/monitoring/accountOverviewState';
@@ -47,6 +48,7 @@ import { CONTENT_REVEAL_OPEN_EVENT } from '@/utils/contentReveal';
 import { downloadBlob } from '@/utils/download';
 import { maskSensitiveText, truncateText } from '@/utils/format';
 import { formatInUtc8 } from '@/utils/datetime';
+import { maskAccountEmail, readEmailLike } from '@/utils/accountIdentity';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
 import {
   buildEventExportCsv,
@@ -73,6 +75,7 @@ type PaginationState<T> = {
 };
 
 type RealtimeEventsPanelProps = {
+  maskedKeyLabel?: (hash: string) => string;
   embedded?: boolean;
   rows: RealtimeLogRow[];
   pagination: PaginationState<RealtimeLogRow>;
@@ -125,6 +128,7 @@ const FAILURE_TOOLTIP_MAX_WIDTH = 420;
 const FAILURE_TOOLTIP_MAX_HEIGHT = 240;
 const FAILURE_TOOLTIP_CLOSE_DELAY_MS = 120;
 export const REALTIME_CONTENT_TOOLTIP_OPEN_DELAY_MS = 500;
+const SOURCE_REVEAL_OPEN_DELAY_MS = 150;
 const CONTENT_TOOLTIP_CLOSE_DELAY_MS = 220;
 // "强度/等级"列缺值时的中性占位：只用一个 em dash 字符，不落成裸的 "-"（在等宽字体/
 // 部分渲染环境下容易被读成叉号），也不是任何需要按语言翻译的文案。effort 与 tier
@@ -193,7 +197,9 @@ const buildCodexFastDisplay = (row: MonitoringEventRow, t: TFunction): CodexFast
     : 'unknown';
   return {
     label: t('monitoring.codex_fast_requested'),
-    title: t('monitoring.codex_fast_outbound_hint', { source: t(`monitoring.codex_fast_outbound_${source}`) }),
+    title: t('monitoring.codex_fast_outbound_hint', {
+      source: t(`monitoring.codex_fast_outbound_${source}`),
+    }),
     blocked: false,
   };
 };
@@ -279,6 +285,17 @@ const buildRealtimeApiKeyDisplay = (row: MonitoringEventRow, t: TFunction) => {
     return null;
   }
 
+  // 自动生成的 SHA 标签（sha256:<12 位> 或完整哈希）只作 8 位短标识，前面由调用方补
+  // 「API Key: 」标签，不用裸「#」以免被误读成对话 ID；备注、掩码值原样优先显示，
+  // 完整哈希保留在浮层详情中。
+  const compactDisplay =
+    hash &&
+    [hash.toLowerCase(), `sha256:${hash.slice(0, 12).toLowerCase()}`].includes(
+      display.toLowerCase()
+    )
+      ? hash.slice(0, 8).toLowerCase()
+      : display;
+
   const titleParts = [
     `${t('monitoring.realtime_api_key_label')}: ${display}`,
     masked && masked !== display ? `${t('monitoring.realtime_api_key_masked')}: ${masked}` : '',
@@ -290,6 +307,7 @@ const buildRealtimeApiKeyDisplay = (row: MonitoringEventRow, t: TFunction) => {
 
   return {
     display,
+    compactDisplay,
     title: titleParts.join('\n'),
     titleParts,
   };
@@ -343,6 +361,33 @@ const getRealtimeDurationToneClass = (value: number | null | undefined) => {
   if (parsed >= 15000) return styles.warnText;
   return styles.goodText;
 };
+
+// 对照 New API 的 Timing：首响应看等待时长，长输出按吞吐量分档。
+// 色条只指性能，不参与请求成功/失败判定。失败、无效或未采集的指标使用中性色。
+function RealtimeTiming({ row, locale, t }: { row: RealtimeLogRow; locale: string; t: TFunction }) {
+  const { ttftMs, latencyMs, outputTokens, tokensPerSecond } = row;
+  const durationTone = (ms: number | null | undefined, warn: number, slow: number) => {
+    if (row.failed || !ms || ms < 0 || !Number.isFinite(ms)) return '';
+    return ms < warn ? styles.goodText : ms < slow ? styles.warnText : styles.badText;
+  };
+  const firstTone = durationTone(ttftMs, 5000, 10000);
+  const totalTone = !row.failed && outputTokens >= 100 && tokensPerSecond !== null && tokensPerSecond > 0
+    ? tokensPerSecond >= 30 ? styles.goodText : tokensPerSecond >= 15 ? styles.warnText : styles.badText
+    : durationTone(latencyMs, 10000, 30000);
+  const metric = (label: string, ms: number | null | undefined, tone: string) => (
+    <span className={styles.timingLine}>
+      <span className={`${styles.timingSegment} ${tone}`} aria-hidden="true" />
+      <span>{label}</span>
+      <b>{ms && ms > 0 ? formatRealtimeCompactDuration(ms, locale) : '--'}</b>
+    </span>
+  );
+  return (
+    <div className={styles.timingCell} data-testid="realtime-timing">
+      {metric(t('monitoring.realtime_first_response_short'), ttftMs, firstTone)}
+      {metric(t('monitoring.elapsed_short'), latencyMs, totalTone)}
+    </div>
+  );
+}
 
 const formatRealtimeDateParts = (timestampMs: number, locale: string) => ({
   // 标准数字格式 + 全局时区（date=YYYY-MM-DD，time=HH:mm:ss）；分列展示故不带时区标注。
@@ -504,6 +549,7 @@ const isNodeInside = (element: HTMLElement | null, target: EventTarget | null) =
 type ContentTooltipOptions = {
   requireOverflow?: boolean;
   contentKey?: string;
+  openDelayMs?: number;
 };
 
 // 内容型浮层共享状态机：时间/模型/来源仅在真实 overflow 或 line-clamp 后开放；鼠标使用
@@ -513,6 +559,7 @@ type ContentTooltipOptions = {
 function useContentTooltip<T extends HTMLElement>({
   requireOverflow = true,
   contentKey = '',
+  openDelayMs = REALTIME_CONTENT_TOOLTIP_OPEN_DELAY_MS,
 }: ContentTooltipOptions = {}) {
   const triggerRef = useRef<T | null>(null);
   const ownerId = useId();
@@ -576,9 +623,7 @@ function useContentTooltip<T extends HTMLElement>({
     }
     updatePosition();
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent<string>(CONTENT_REVEAL_OPEN_EVENT, { detail: ownerId })
-      );
+      window.dispatchEvent(new CustomEvent<string>(CONTENT_REVEAL_OPEN_EVENT, { detail: ownerId }));
     }
     setOpen(true);
   }, [clearCloseTimer, clearOpenTimer, ownerId, refreshAvailability, updatePosition]);
@@ -597,8 +642,8 @@ function useContentTooltip<T extends HTMLElement>({
     openTimerRef.current = window.setTimeout(() => {
       openTimerRef.current = null;
       showImmediately();
-    }, REALTIME_CONTENT_TOOLTIP_OPEN_DELAY_MS);
-  }, [clearCloseTimer, clearOpenTimer, refreshAvailability, showImmediately]);
+    }, openDelayMs);
+  }, [clearCloseTimer, clearOpenTimer, openDelayMs, refreshAvailability, showImmediately]);
 
   const requestHide = useCallback(() => {
     clearOpenTimer();
@@ -966,12 +1011,13 @@ function RealtimeFailureStatus({ details, tooltipId, t, onCopy }: RealtimeFailur
 type RealtimeModelCellProps = {
   model: string;
   resolvedModel?: string;
+  provider?: string;
   tooltipId: string;
 };
 
 // 模型名单元格：portal + fixed 定位用来逃出 overflow 裁切祖先；是否开放浮层由
 // useContentTooltip 对主行 line-clamp 和副行 ellipsis 做真实尺寸判断。
-function RealtimeModelCell({ model, resolvedModel, tooltipId }: RealtimeModelCellProps) {
+function RealtimeModelCell({ model, resolvedModel, provider, tooltipId }: RealtimeModelCellProps) {
   const {
     triggerRef,
     open,
@@ -985,7 +1031,9 @@ function RealtimeModelCell({ model, resolvedModel, tooltipId }: RealtimeModelCel
     handleTooltipMouseLeave,
     handleTooltipMouseDown,
     initialTabIndex,
-  } = useContentTooltip<HTMLDivElement>({ contentKey: `${model}\u0000${resolvedModel ?? ''}` });
+  } = useContentTooltip<HTMLDivElement>({
+    contentKey: `${model}\u0000${resolvedModel ?? ''}\u0000${provider ?? ''}`,
+  });
   const isBrowser = typeof document !== 'undefined';
 
   const placement = position?.placement ?? 'below';
@@ -1013,6 +1061,7 @@ function RealtimeModelCell({ model, resolvedModel, tooltipId }: RealtimeModelCel
           {resolvedModel}
         </span>
       ) : null}
+      {provider ? <span className={styles.realtimeModelTooltipSecondary}>{provider}</span> : null}
     </span>
   );
 
@@ -1043,6 +1092,15 @@ function RealtimeModelCell({ model, resolvedModel, tooltipId }: RealtimeModelCel
           data-overflow-content="true"
         >
           {resolvedModel}
+        </small>
+      ) : null}
+      {provider ? (
+        <small
+          className={styles.realtimeModelText}
+          data-overflow-content="true"
+          data-testid="realtime-provider"
+        >
+          {provider}
         </small>
       ) : null}
       {!isBrowser ? tooltip : null}
@@ -1186,6 +1244,10 @@ function RealtimeTooltipBubble({
 type RealtimeSourceNameCellProps = {
   text: string;
   tooltipId: string;
+  className?: string;
+  testId?: string;
+  ariaLabel?: string;
+  tooltipLines?: string[];
 };
 
 // 来源第 1 行溢出感知浮层：与 RealtimeModelCell/RealtimeTimeCell 同一套 portal + fixed
@@ -1194,7 +1256,14 @@ type RealtimeSourceNameCellProps = {
 // 来源名按意图延迟展开；显式 title="" 覆盖祖先 .primaryCell 上的原生 title=(该 title 承载来源
 // 单元格整体的补充信息，用于兜底 hover 到本组件未覆盖的空白/元数据区域)，避免 hover 到
 // 本触发元素时浏览器原生 tooltip 与本组件的 portal tooltip 同时出现。
-function RealtimeSourceNameCell({ text, tooltipId }: RealtimeSourceNameCellProps) {
+function RealtimeSourceNameCell({
+  text,
+  tooltipId,
+  className,
+  testId,
+  ariaLabel,
+  tooltipLines,
+}: RealtimeSourceNameCellProps) {
   const {
     triggerRef,
     open,
@@ -1208,7 +1277,11 @@ function RealtimeSourceNameCell({ text, tooltipId }: RealtimeSourceNameCellProps
     handleTooltipMouseLeave,
     handleTooltipMouseDown,
     initialTabIndex,
-  } = useContentTooltip<HTMLSpanElement>({ contentKey: text });
+  } = useContentTooltip<HTMLSpanElement>({
+    contentKey: `${text}\u0000${tooltipLines?.join('\u0000') || ''}`,
+    requireOverflow: !tooltipLines?.length,
+    openDelayMs: SOURCE_REVEAL_OPEN_DELAY_MS,
+  });
   const isBrowser = typeof document !== 'undefined';
 
   const bubble = (
@@ -1217,7 +1290,7 @@ function RealtimeSourceNameCell({ text, tooltipId }: RealtimeSourceNameCellProps
       placement={position?.placement ?? 'below'}
       open={open}
       style={isBrowser ? position?.style : undefined}
-      lines={[text]}
+      lines={tooltipLines || [text]}
       onMouseEnter={handleTooltipMouseEnter}
       onMouseLeave={handleTooltipMouseLeave}
       onMouseDown={handleTooltipMouseDown}
@@ -1227,7 +1300,9 @@ function RealtimeSourceNameCell({ text, tooltipId }: RealtimeSourceNameCellProps
   return (
     <span
       ref={triggerRef}
-      className={styles.realtimeSourcePrimary}
+      className={[styles.realtimeSourcePrimary, className].filter(Boolean).join(' ')}
+      aria-label={ariaLabel || text}
+      data-testid={testId}
       title=""
       data-overflow-tooltip="source"
       data-overflow-content="true"
@@ -1243,6 +1318,167 @@ function RealtimeSourceNameCell({ text, tooltipId }: RealtimeSourceNameCellProps
       {!isBrowser ? bubble : null}
       {isBrowser && open ? createPortal(bubble, document.body) : null}
     </span>
+  );
+}
+
+// 首行有可见备注时只显示备注，Key 和对话名各占一行。
+function RealtimeCompactSourceCell({
+  row,
+  source,
+  accountDisplayMode,
+  tooltipId,
+  children,
+}: {
+  row: MonitoringEventRow;
+  source: ReturnType<typeof buildRealtimeSourceDisplay>;
+  accountDisplayMode: AccountDisplayMode;
+  tooltipId: string;
+  children: ReactNode;
+}) {
+  const hasVisibleNote = accountDisplayMode === 'full' && Boolean(formatReadableText(row.accountNote));
+  const email = hasVisibleNote ? '' : readEmailLike(row.account);
+  const maskedEmail = source.accountEmailMasked || (email ? maskAccountEmail(email) : '');
+  const emailIsPrimary =
+    source.primary === row.account ||
+    source.primary === row.accountMasked ||
+    source.primary === email ||
+    source.primary === maskedEmail;
+  // 无提供方时 meta 可能回退到邮箱，备注行的浮层也只保留备注。
+  const secondary = hasVisibleNote ? '' : source.meta;
+  const metadata = Array.from(new Set([source.primary, secondary].filter(Boolean)));
+  const emailIsSecondary = email && !emailIsPrimary;
+  const emailNode = (className: string) => (
+    <AccountEmailReveal
+      email={email}
+      masked={maskedEmail}
+      displayMode={accountDisplayMode}
+      revealWhenMasked={false}
+      openDelayMs={SOURCE_REVEAL_OPEN_DELAY_MS}
+      className={className}
+      testId={`${tooltipId}-account-email-${row.id}`}
+    />
+  );
+  return (
+    <div
+      className={`${styles.primaryCell} ${styles.realtimeCompactSource}`}
+      data-testid="compact-source"
+    >
+      <div className={styles.realtimeIdentityLine}>
+        {emailIsPrimary && email ? (
+          emailNode(styles.realtimeCompactSourcePrimary)
+        ) : (
+          <RealtimeSourceNameCell
+            text={source.primary}
+            className={styles.realtimeCompactSourcePrimary}
+            tooltipId={`${tooltipId}-source-detail-${row.id}`}
+            tooltipLines={metadata}
+            testId="realtime-source-name"
+          />
+        )}
+        {(emailIsSecondary || secondary) && (
+          <>
+            <span aria-hidden="true">·</span>
+            {emailIsSecondary ? (
+              emailNode(styles.realtimeAccountEmail)
+            ) : (
+              <RealtimeSourceNameCell
+                text={secondary}
+                className={styles.realtimeSourceMeta}
+                tooltipId={`${tooltipId}-source-meta-${row.id}`}
+                tooltipLines={metadata}
+              />
+            )}
+          </>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function RealtimeCompactUsageCell({
+  row,
+  t,
+  tooltipId,
+}: {
+  row: MonitoringEventRow;
+  t: TFunction;
+  tooltipId: string;
+}) {
+  const number = (value: number) => value.toLocaleString();
+  const cache = computeCacheTokenBreakdown(row);
+  const lines = [
+    `${t('monitoring.realtime_total_tokens_label')}: ${number(row.totalTokens)}`,
+    `${t('monitoring.realtime_input_total')}: ${number(cache.inputSideTokens)}`,
+    `${t('monitoring.input_tokens')} (${t('monitoring.realtime_raw_value')}): ${number(row.inputTokens)}`,
+    `${t('monitoring.realtime_cache_hit')}: ${number(cache.hitTokens)}`,
+    `${t('monitoring.realtime_cache_miss')}: ${number(cache.missTokens)}`,
+    `${t('monitoring.output_tokens')}: ${number(row.outputTokens)}`,
+    `${t('monitoring.reasoning_tokens')}: ${number(row.reasoningTokens)}`,
+    `${t('monitoring.cached_tokens_short')}: ${number(row.cachedTokens)}`,
+    `${t('monitoring.cache_read_tokens_short')}: ${number(row.cacheReadTokens)}`,
+    `${t('monitoring.cache_creation_tokens_short')}: ${number(row.cacheCreationTokens)}`,
+  ];
+  const {
+    triggerRef,
+    open,
+    position,
+    show,
+    showImmediately,
+    requestHide,
+    handleBlur,
+    handleKeyDown,
+    handleTooltipMouseEnter,
+    handleTooltipMouseLeave,
+    handleTooltipMouseDown,
+  } = useContentTooltip<HTMLDivElement>({
+    requireOverflow: false,
+    contentKey: lines.join('\u0000'),
+    openDelayMs: SOURCE_REVEAL_OPEN_DELAY_MS,
+  });
+  const bubble = (
+    <RealtimeTooltipBubble
+      tooltipId={tooltipId}
+      placement={position?.placement || 'below'}
+      open={open}
+      style={position?.style}
+      lines={lines}
+      onMouseEnter={handleTooltipMouseEnter}
+      onMouseLeave={handleTooltipMouseLeave}
+      onMouseDown={handleTooltipMouseDown}
+    />
+  );
+  return (
+    <div
+      ref={triggerRef}
+      className={`${styles.primaryCell} ${styles.realtimeCompactUsage}`}
+      tabIndex={0}
+      aria-label={lines.join(' · ')}
+      aria-describedby={open ? tooltipId : undefined}
+      onMouseEnter={show}
+      onMouseLeave={requestHide}
+      onFocus={showImmediately}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+      data-testid="compact-usage"
+    >
+      <span>{`${t('monitoring.realtime_total_tokens_label')} ${formatCompactNumber(row.totalTokens)}`}</span>
+      <span className={styles.realtimeCompactFlow}>
+        <span>{`${t('monitoring.input_tokens_short')} ${formatCompactNumber(cache.inputSideTokens)}`}</span>
+        <span aria-hidden="true">·</span>
+        <span>{`${t('monitoring.output_tokens_short')} ${formatCompactNumber(row.outputTokens)}`}</span>
+      </span>
+      <span className={styles.realtimeCompactFlow} data-testid="realtime-cache-breakdown">
+        <span>{`${t('monitoring.realtime_cache_hit')} ${formatCompactNumber(cache.hitTokens)}`}</span>
+        <span aria-hidden="true">·</span>
+        <span>{`${t('monitoring.realtime_cache_miss')} ${formatCompactNumber(cache.missTokens)}`}</span>
+      </span>
+      {typeof document === 'undefined'
+        ? bubble
+        : open
+          ? createPortal(bubble, document.body)
+          : null}
+    </div>
   );
 }
 
@@ -1271,6 +1507,7 @@ function RealtimeApiKeyValueCell({ text, tooltipLines, tooltipId }: RealtimeApiK
     initialTabIndex,
   } = useContentTooltip<HTMLElement>({
     contentKey: `${text}\u0000${tooltipLines.join('\u0000')}`,
+    openDelayMs: SOURCE_REVEAL_OPEN_DELAY_MS,
   });
   const isBrowser = typeof document !== 'undefined';
 
@@ -1706,6 +1943,7 @@ export function RealtimeEventsPanelActions({
 }
 
 export function RealtimeEventsPanel({
+  maskedKeyLabel,
   embedded = false,
   rows,
   pagination,
@@ -1734,6 +1972,9 @@ export function RealtimeEventsPanel({
   onLoadMoreEvents,
 }: RealtimeEventsPanelProps) {
   const tooltipIdPrefix = useId();
+  const compactLayout =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('density_preview') !== 'classic';
   const showNotification = useNotificationStore((state) => state.showNotification);
   // 「查看原始请求」：以行的 core request_id 打开页内查看器 RequestLogViewer，
   // 由查看器命中 GET /request-log-by-id/{id} 取回原始 .log 文本并在网页端直接渲染 + 检索，
@@ -1744,8 +1985,7 @@ export function RealtimeEventsPanel({
   const closeRequestLogViewer = useCallback(() => {
     setRequestLogId(null);
   }, []);
-  // 精确复刻上游默认列头文案「来源 / API Key」：不再走 shortLabel 缩短成「来源」
-  // （缩短是本 fork 之前为窄列让宽做的改动，现来源列宽度已还回，改回上游默认全称）。
+  // 来源身份仍按既有优先级计算；对话属于单次请求的辅助上下文。
   const sourceApiKeyLabel = t('monitoring.column_source_api_key');
   // 精确复刻上游 seakee 默认：列头文案从"强度"改为"推理/服务"（i18n key 与上游一致，
   // 不走 shortLabel 兜底——上游同样直接 t()，因为这个 key 我们已在 4 个 locale 全部补齐）；
@@ -1794,9 +2034,7 @@ export function RealtimeEventsPanel({
       copied ? 'success' : 'error'
     );
   };
-  // "仅显示低命中率" 筛选状态与阈值都由页面级(MonitoringCenterPage)统一持有，经 props 传入，
-  // 与 "仅显示失败" chip 并排在同一行的 masthead 工具条；此处只按用户所选阈值做纯前端本地过滤，
-  // 只作用于当前已加载并分页展示的行，不影响上层分页/加载更多状态（跨分页全量筛选是后续 G2b 范围）。
+  // 全量筛选和分页总数由后端计算。本地复核仅用于旧服务仍返回未筛选行时的兼容。
   const displayedRows = lowCacheHitRateOnly
     ? pagination.pageItems.filter((row) => {
         const rate = computeCacheHitRate(row);
@@ -1820,14 +2058,40 @@ export function RealtimeEventsPanel({
       onAccountDisplayModeChange={onAccountDisplayModeChange}
     />
   );
+  const streamHeaders = (
+    <>
+      <th className={styles.realtimeNumericColumn}>
+        <TableHeaderInfo
+          label={successRateLabel}
+          info={t('monitoring.realtime_success_rate_hint')}
+        />
+      </th>
+      <th className={styles.realtimeNumericColumn}>{totalCallsLabel}</th>
+    </>
+  );
   const content = (
     <>
       {/* 筛选 chip("仅显示失败" + "仅显示低命中率")统一由 masthead 工具条承载：
           embedded 模式下 MonitoringCenterPage 在页面级 masthead 渲染 RealtimeEventsPanelActions；
           非 embedded 模式(下方 MonitoringPanel)通过 `extra={actions}` 渲染同一份工具条。
           content 内不再单独放工具条，避免与 masthead 重复。 */}
-      <div className={styles.tableWrapper}>
-        <table className={`${styles.table} ${styles.realtimeTable}`}>
+      {compactLayout ? <div className={styles.realtimeScrollHint}>{t('monitoring.realtime_scroll_hint')}</div> : null}
+      <div
+        className={`${styles.tableWrapper} ${compactLayout ? styles.realtimeCompactScroll : ''}`}
+        role={compactLayout ? 'region' : undefined}
+        aria-label={compactLayout ? t('monitoring.log_rows') : undefined}
+        tabIndex={compactLayout ? 0 : undefined}
+      >
+        <table
+          className={[
+            styles.table,
+            styles.realtimeTable,
+            compactLayout ? styles.realtimeCompactTable : '',
+            compactLayout && accountDisplayMode === 'masked' ? styles.realtimeCompactMasked : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
           <colgroup>
             <col />
             <col />
@@ -1845,40 +2109,63 @@ export function RealtimeEventsPanel({
           </colgroup>
           <thead>
             <tr>
-              <th>{sourceApiKeyLabel}</th>
-              {/* 来源/账号作为扫描主锚点放第 1 列；时间保留前置但退到较窄的第 2 列。
-                  列宽映射见 MonitoringCenterPage.module.scss 的 nth-child 规则。 */}
+              {/* 预览将时间放在首列，来源、Key 和对话在同一格。 */}
+              {!compactLayout && <th>{sourceApiKeyLabel}</th>}
               <th>{t('monitoring.column_time')}</th>
-              <th>{t('monitoring.column_model')}</th>
+              {compactLayout && (
+                <th>{`${sourceApiKeyLabel} / ${t('monitoring.conversation')}`}</th>
+              )}
+              <th>
+                {compactLayout
+                  ? t('monitoring.column_model')
+                  : `${t('monitoring.column_model')} / ${t('monitoring.conversation')}`}
+              </th>
               <th>
                 <TableHeaderInfo
                   label={reasoningServiceLabel}
                   info={t('monitoring.reasoning_tier_hint')}
                 />
               </th>
-              <th>{recentStatusLabel}</th>
+              <th title={t('monitoring.recent_pattern_hint')}>{recentStatusLabel}</th>
               <th>{requestStatusLabel}</th>
-              {/* 数字列(成功率/调用/TPS/缓存命中率/花费)统一右对齐，配合 tabular-nums；
-                  "首字｜耗时"是成对布局，保持居中(唯一例外，见 .realtimeLatencyColumn)。 */}
+              {!compactLayout && streamHeaders}
               <th className={styles.realtimeNumericColumn}>
-                <TableHeaderInfo
-                  label={successRateLabel}
-                  info={t('monitoring.realtime_success_rate_hint')}
-                />
+                {compactLayout ? (
+                  <TableHeaderInfo
+                    label={t('monitoring.column_output_speed')}
+                    info={t('monitoring.realtime_output_speed_hint')}
+                  />
+                ) : (
+                  t('monitoring.column_output_tps')
+                )}
               </th>
-              <th className={styles.realtimeNumericColumn}>{totalCallsLabel}</th>
-              <th className={styles.realtimeNumericColumn}>{t('monitoring.column_output_tps')}</th>
               <th className={styles.realtimeLatencyColumn}>
+                {compactLayout ? (
+                  <TableHeaderInfo
+                    label={t('monitoring.timing')}
+                    info={[t('monitoring.realtime_first_response_hint'), t('monitoring.timing_hint')].join(' ')}
+                  />
+                ) : (
                 <span className={styles.realtimeLatencyHeader}>
-                  <span className={styles.realtimeMetricLeft}>{t('monitoring.ttft_short')}</span>
+                  <span className={styles.realtimeMetricLeft}>
+                    <TableHeaderInfo
+                      label={t('monitoring.realtime_first_response_short')}
+                      info={t('monitoring.realtime_first_response_hint')}
+                    />
+                  </span>
                   <span className={styles.realtimeMetricSeparator}>｜</span>
                   <span className={styles.realtimeMetricRight}>
                     {t('monitoring.elapsed_short')}
                   </span>
                 </span>
+                )}
               </th>
+              {compactLayout && streamHeaders}
               <th>
-                <TableHeaderInfo label={usageLabel} info={t('monitoring.realtime_usage_hint')} />
+                <TableHeaderInfo
+                  label={compactLayout ? `${usageLabel} (Token)` : usageLabel}
+                  info={t('monitoring.realtime_usage_hint')}
+                />
               </th>
               {/* 缓存命中率紧跟"本次用量"列：命中率由该列 token 派生，相邻语义最贴近。 */}
               <th className={styles.realtimeNumericColumn}>
@@ -1898,19 +2185,27 @@ export function RealtimeEventsPanel({
           <tbody>
             {displayedRows.map((row) => {
               const sourceDisplay = buildRealtimeSourceDisplay(row, t, accountDisplayMode);
+              // 提供方已作为来源主名称兜底时，不在模型下重复展示。
+              const provider = compactLayout ? formatReadableText(row.provider) : '';
+              const modelProvider = provider && provider !== sourceDisplay.primary ? provider : undefined;
               const apiKeyDisplay = buildRealtimeApiKeyDisplay(row, t);
               const accountMeta = sourceDisplay.accountEmail ? (
                 <AccountEmailReveal
                   email={sourceDisplay.accountEmail}
                   masked={sourceDisplay.accountEmailMasked}
                   displayMode={accountDisplayMode}
+                  revealWhenMasked={false}
+                  openDelayMs={SOURCE_REVEAL_OPEN_DELAY_MS}
                   className={styles.realtimeAccountEmail}
                   testId={`${tooltipIdPrefix}-account-email-${row.id}`}
                 />
               ) : sourceDisplay.meta ? (
                 <small>{sourceDisplay.meta}</small>
               ) : null;
-              const apiKeyMeta = apiKeyDisplay ? (
+              const anonymousKey = maskedKeyLabel?.(row.apiKeyHash) ?? `${t('monitoring.realtime_api_key_label')}: ******`;
+              const apiKeyMeta = apiKeyDisplay ? accountDisplayMode === 'masked' ? (
+                <small className={styles.realtimeApiKeyLine}>{anonymousKey}</small>
+              ) : (
                 <RealtimeApiKeyValueCell
                   text={`${t('monitoring.realtime_api_key_label')}: ${apiKeyDisplay.display}`}
                   tooltipLines={apiKeyDisplay.titleParts}
@@ -1929,76 +2224,135 @@ export function RealtimeEventsPanel({
                 ? `${tooltipIdPrefix}-failure-tooltip-${row.id}`
                 : undefined;
               const timeParts = formatRealtimeDateParts(row.timestampMs, locale);
+              const recent = row.recentPattern.slice(-5);
+              const recentLabel = t('monitoring.recent_pattern_summary', {
+                total: recent.length, failed: recent.filter((success) => !success).length,
+              });
               const hasTtftMs = row.ttftMs !== null && row.ttftMs !== undefined;
               const ttftToneClass = getRealtimeDurationToneClass(row.ttftMs);
               const latencyToneClass = getRealtimeDurationToneClass(row.latencyMs);
               const cacheHitRate = computeCacheHitRate(row);
               const cacheHitRateToneClass = getRealtimeCacheHitRateToneClass(cacheHitRate);
+              const conversationMeta = accountDisplayMode === 'masked' && (row.conversationTitle || row.sessionId) ? (
+                <span className={styles.realtimeConversationName} data-testid="realtime-conversation-title">
+                  {`${t('monitoring.conversation')}: ******`}
+                </span>
+              ) : row.conversationTitle ? (
+                <RealtimeSourceNameCell
+                  text={`${t('monitoring.conversation')}: ${row.conversationTitle}`}
+                  className={styles.realtimeConversationName}
+                  tooltipId={`${tooltipIdPrefix}-conversation-tooltip-${row.id}`}
+                  tooltipLines={[`${t('monitoring.conversation')}: ${row.conversationTitle}`]}
+                  testId="realtime-conversation-title"
+                />
+              ) : row.sessionId ? (
+                <small title={t('monitoring.conversation_pending_hint')}>
+                  {t('monitoring.conversation_pending')}
+                </small>
+              ) : null;
+              const compactKeyText = `${t('monitoring.realtime_api_key_label')}: ${apiKeyDisplay?.compactDisplay || '—'}`;
+              const sourceCell = compactLayout ? (
+                <td data-testid="realtime-caller-cell">
+                  <RealtimeCompactSourceCell
+                    row={row}
+                    source={modelProvider ? { ...sourceDisplay, meta: '' } : sourceDisplay}
+                    accountDisplayMode={accountDisplayMode}
+                    tooltipId={tooltipIdPrefix}
+                  >
+                    {accountDisplayMode === 'masked' ? (
+                      <span className={styles.realtimeConversationName} data-testid="realtime-api-key">
+                        {anonymousKey}
+                      </span>
+                    ) : (
+                      <RealtimeSourceNameCell
+                        text={compactKeyText}
+                        className={styles.realtimeConversationName}
+                        tooltipId={`${tooltipIdPrefix}-caller-key-tooltip-${row.id}`}
+                        tooltipLines={[compactKeyText, ...(apiKeyDisplay?.titleParts.slice(1) ?? [])]}
+                        testId="realtime-api-key"
+                      />
+                    )}
+                    {conversationMeta || (
+                      <span className={styles.realtimeConversationName}>
+                        {`${t('monitoring.conversation')}: —`}
+                      </span>
+                    )}
+                  </RealtimeCompactSourceCell>
+                </td>
+              ) : (
+                <td>
+                  <div className={styles.logTypeCell}>
+                    <div
+                      className={`${styles.primaryCell} ${styles.realtimeSourceCell}`}
+                      title={sourceDisplay.title}
+                    >
+                      <RealtimeSourceNameCell
+                        text={sourceDisplay.primary}
+                        tooltipId={`${tooltipIdPrefix}-source-tooltip-${row.id}`}
+                      />
+                      {accountMeta}
+                      {apiKeyMeta}
+                    </div>
+                  </div>
+                </td>
+              );
+              // 时间保留完整日期/时刻；hover/focus 用溢出感知浮层展示完整时间戳。
+              const streamMetrics = (
+                <>
+                  <td
+                    className={[
+                      styles.realtimeNumericColumn,
+                      row.successRate >= 0.95
+                        ? styles.goodText
+                        : row.successRate >= 0.85
+                          ? styles.warnText
+                          : styles.badText,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {formatPercent(row.successRate)}
+                  </td>
+                  <td className={styles.realtimeNumericColumn}>
+                    {formatCompactNumber(row.requestCount)}
+                  </td>
+                </>
+              );
+              const timeCell = (
+                <td>
+                  <RealtimeTimeCell
+                    dateText={timeParts.date}
+                    timeText={timeParts.time}
+                    tooltipId={`${tooltipIdPrefix}-time-tooltip-${row.id}`}
+                  />
+                </td>
+              );
               return (
                 <tr key={row.id} className={row.failed ? styles.logRowFailed : undefined}>
-                  <td>
-                    <div className={styles.logTypeCell}>
-                      <div
-                        className={`${styles.primaryCell} ${styles.realtimeSourceCell}`}
-                        title={sourceDisplay.title}
-                      >
-                        <RealtimeSourceNameCell
-                          text={sourceDisplay.primary}
-                          tooltipId={`${tooltipIdPrefix}-source-tooltip-${row.id}`}
-                        />
-                        {accountMeta}
-                        {apiKeyMeta}
-                        <button
-                          type="button"
-                          className={styles.realtimeRequestLogTrigger}
-                          onClick={() => setTraceRow(row)}
-                          title={t('performance.traceTitle')}
-                          data-testid={`${tooltipIdPrefix}-request-trace-${row.id}`}
-                        >
-                          <span>{t('performance.traceTitle')}</span>
-                        </button>
-                        {row.requestId ? (
-                          <button
-                            type="button"
-                            className={styles.realtimeRequestLogTrigger}
-                            onClick={() => setRequestLogId(row.requestId ?? null)}
-                            title={t('monitoring.realtime_request_log_action_hint', {
-                              id: row.requestId,
-                            })}
-                            data-testid={`${tooltipIdPrefix}-request-raw-${row.id}`}
-                          >
-                            <IconFileText size={12} aria-hidden="true" />
-                            <span>{t('monitoring.realtime_request_log_action')}</span>
-                          </button>
-                        ) : (
-                          <small
-                            className={styles.realtimeRequestLogUntraceable}
-                            title={t('monitoring.realtime_request_log_untraceable_hint')}
-                          >
-                            {t('monitoring.realtime_request_log_untraceable')}
-                          </small>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                  {/* 时间作为辅助上下文放第 2 列。列窄时 date/time 各自省略号截断，
-                      hover/focus 用溢出感知浮层展示完整时间戳。 */}
-                  <td>
-                    <RealtimeTimeCell
-                      dateText={timeParts.date}
-                      timeText={timeParts.time}
-                      tooltipId={`${tooltipIdPrefix}-time-tooltip-${row.id}`}
-                    />
-                  </td>
+                  {compactLayout ? (
+                    <>
+                      {timeCell}
+                      {sourceCell}
+                    </>
+                  ) : (
+                    <>
+                      {sourceCell}
+                      {timeCell}
+                    </>
+                  )}
                   <td>
                     {/* 模型名较长时被 .realtimeModelText 的 12% 列宽 nowrap 省略号截断；
                         全名展示改走溢出感知浮层(见 RealtimeModelCell)，不再用原生 title=
                         (浏览器原生 tooltip 有 ~0.5-1s 不可控延迟)。 */}
-                    <RealtimeModelCell
-                      model={row.model}
-                      resolvedModel={showResolvedModel ? row.resolvedModel : undefined}
-                      tooltipId={`${tooltipIdPrefix}-model-tooltip-${row.id}`}
-                    />
+                    <div className={styles.primaryCell}>
+                      <RealtimeModelCell
+                        model={row.model}
+                        resolvedModel={showResolvedModel ? row.resolvedModel : undefined}
+                        provider={modelProvider}
+                        tooltipId={`${tooltipIdPrefix}-model-tooltip-${row.id}`}
+                      />
+                      {!compactLayout ? conversationMeta : null}
+                    </div>
                   </td>
                   <td title={buildReasoningTierNativeTitle(row)}>
                     {/* 前两行恒定显示客户端请求的思考强度和服务档位；Codex 有
@@ -2023,12 +2377,14 @@ export function RealtimeEventsPanel({
                     </div>
                   </td>
                   <td>
-                    <div className={styles.recentStatusCell}>
-                      <RecentPattern pattern={row.recentPattern} variant="plain" />
+                    <div className={styles.recentStatusCell} role="img" aria-label={recentLabel} title={recentLabel}>
+                      {recent.length ? <RecentPattern pattern={recent} variant="plain" /> : '--'}
                     </div>
                   </td>
                   <td>
-                    <div className={styles.primaryCell}>
+                    <div
+                      className={`${styles.primaryCell} ${compactLayout ? styles.realtimeCompactStatus : ''}`}
+                    >
                       {failureDetails ? (
                         <RealtimeFailureStatus
                           details={failureDetails}
@@ -2052,33 +2408,61 @@ export function RealtimeEventsPanel({
                             : t('monitoring.result_success')}
                         </span>
                       )}
+                      <div className={styles.realtimeRequestActions}>
+                        <button
+                          type="button"
+                          className={styles.realtimeRequestLogTrigger}
+                          onClick={() => setTraceRow(row)}
+                          aria-label={t('performance.traceTitle')}
+                          title={t('performance.traceTitle')}
+                          data-testid={`${tooltipIdPrefix}-request-trace-${row.id}`}
+                        >
+                          <IconChartLine size={14} aria-hidden="true" />
+                        </button>
+                        {row.requestId ? (
+                          <button
+                            type="button"
+                            className={styles.realtimeRequestLogTrigger}
+                            onClick={() => setRequestLogId(row.requestId ?? null)}
+                            aria-label={t('monitoring.realtime_request_log_action')}
+                            title={t('monitoring.realtime_request_log_action_hint', {
+                              id: row.requestId,
+                            })}
+                            data-testid={`${tooltipIdPrefix}-request-raw-${row.id}`}
+                          >
+                            <IconFileText size={14} aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <span
+                            className={styles.realtimeRequestLogUntraceable}
+                            role="img"
+                            aria-label={t('monitoring.realtime_request_log_untraceable')}
+                            title={t('monitoring.realtime_request_log_untraceable_hint')}
+                          >
+                            <IconFileText size={14} aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </td>
-                  {/* 数字列(成功率/调用/TPS/缓存命中率/花费)统一右对齐，见表头同款
-                      .realtimeNumericColumn；"首字｜耗时"是成对布局，保持居中(唯一例外)。 */}
-                  <td
-                    className={[
-                      styles.realtimeNumericColumn,
-                      row.successRate >= 0.95
-                        ? styles.goodText
-                        : row.successRate >= 0.85
-                          ? styles.warnText
-                          : styles.badText,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    {formatPercent(row.successRate)}
-                  </td>
+                  {!compactLayout && streamMetrics}
                   <td className={styles.realtimeNumericColumn}>
-                    {formatCompactNumber(row.requestCount)}
-                  </td>
-                  <td className={styles.realtimeNumericColumn}>
-                    <span className={styles.realtimeTpsCell}>
+                    <span
+                      className={styles.realtimeTpsCell}
+                      title={
+                        compactLayout ? t('monitoring.realtime_output_speed_hint') : undefined
+                      }
+                    >
                       {formatTokensPerSecond(row.tokensPerSecond, locale)}
+                      {compactLayout && row.tokensPerSecond !== null ? (
+                        <small className={styles.realtimeSpeedUnit}> tok/s</small>
+                      ) : null}
                     </span>
                   </td>
                   <td className={styles.realtimeLatencyColumn}>
+                    {compactLayout ? (
+                      <RealtimeTiming row={row} locale={locale} t={t} />
+                    ) : (
                     <div className={styles.realtimeMetricCell}>
                       <span
                         className={[
@@ -2104,12 +2488,22 @@ export function RealtimeEventsPanel({
                         {formatRealtimeCompactDuration(row.latencyMs, locale)}
                       </span>
                     </div>
+                    )}
                   </td>
+                  {compactLayout && streamMetrics}
                   <td>
-                    <div className={styles.primaryCell}>
-                      <span>{formatCompactNumber(row.totalTokens)}</span>
-                      <small>{buildRealtimeTokenSummary(row, t)}</small>
-                    </div>
+                    {compactLayout ? (
+                      <RealtimeCompactUsageCell
+                        row={row}
+                        t={t}
+                        tooltipId={`${tooltipIdPrefix}-usage-${row.id}`}
+                      />
+                    ) : (
+                      <div className={styles.primaryCell}>
+                        <span>{formatCompactNumber(row.totalTokens)}</span>
+                        <small>{buildRealtimeTokenSummary(row, t)}</small>
+                      </div>
+                    )}
                   </td>
                   <td
                     className={[styles.realtimeNumericColumn, cacheHitRateToneClass]
