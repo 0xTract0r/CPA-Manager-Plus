@@ -620,16 +620,9 @@ func eventFromLegacyDetail(
 		AuthIndex:  authIndex,
 		Source:     maskSource(sourceRaw),
 		SourceHash: hashString(sourceRaw),
-		// APIKeyHash must be hashString(apiKeyLabel), NOT hashString of a
-		// detail-level api_key/apiKey/key field: core's /usage/export details
-		// never carry those fields, so the old `apiKey := readString(detail,
-		// "api_key", "apiKey", "key")` was always empty and hashString("")=""
-		// left every backfilled event with no client-key attribution. The real
-		// key is apiKeyLabel (the apis-map key), and hashString is the exact
-		// same primitive the realtime path uses in NormalizeRaw
-		// (event.go APIKeyHash: hashString(apiKey)), so hashes converge across
-		// both ingest paths for the same key.
-		APIKeyHash:            hashString(apiKeyLabel),
+		// Export groups by the apis-map key. Use the same caller identity as
+		// NormalizeRaw so catch-up and realtime records share existing aliases.
+		APIKeyHash:            usageCallerHash(apiKeyLabel, sourceRaw, readString(detail, "requested_model", "requestedModel")),
 		AccountSnapshot:       readString(detail, "account_snapshot", "accountSnapshot"),
 		AuthLabelSnapshot:     readString(detail, "auth_label_snapshot", "authLabelSnapshot"),
 		AuthFileSnapshot:      readString(detail, "auth_file_snapshot", "authFileSnapshot"),

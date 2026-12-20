@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { DropdownMenu } from '@/components/ui/DropdownMenu';
@@ -39,6 +39,7 @@ interface ProviderToolbarProps {
   onAdd: (kind: ProviderKind) => void;
   onHealthCheck: () => void;
   healthCheckDisabled?: boolean;
+  extraAction?: ReactNode;
 }
 
 type ProviderKindTab = {
@@ -70,6 +71,7 @@ export function ProviderToolbar({
   onAdd,
   onHealthCheck,
   healthCheckDisabled = false,
+  extraAction,
 }: ProviderToolbarProps) {
   const { t } = useTranslation();
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
@@ -562,6 +564,7 @@ export function ProviderToolbar({
           <IconShield size={14} />
           {t('ai_providers.health_check_button')}
         </Button>
+        {extraAction}
         {kind === 'all' ? (
           <DropdownMenu
             ariaLabel={t('ai_providers.add_config_menu_aria')}
