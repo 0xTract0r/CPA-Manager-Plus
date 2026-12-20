@@ -19,9 +19,12 @@ import { MainRoutes } from '@/router/MainRoutes';
 import {
   IconBot,
   IconChartLine,
+  IconChevronRight,
   IconGithub,
   IconEye,
   IconEyeOff,
+  IconHardDrive,
+  IconKey,
   IconModelCluster,
   IconSidebarAuthFiles,
   IconSidebarConfig,
@@ -35,6 +38,7 @@ import {
   IconSidebarProviders,
   IconSidebarSystem,
   IconSidebarUsage,
+  IconSlidersHorizontal,
   IconTrendingUp,
 } from '@/components/ui/icons';
 import {
@@ -63,6 +67,11 @@ import {
 import { triggerHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { canReadRequestMonitoringHistory, usePanelFeatureAvailability } from '@/hooks/usePanelFeatureAvailability';
 import { getDemoLogoutPath, prefixRouteBase, stripRouteBase } from '@/features/demo/demoMode';
+import {
+  getNavSectionsStorageKey,
+  readOpenNavSections,
+  writeOpenNavSections,
+} from '@/components/layout/navSectionPreferences';
 import { LANGUAGE_LABEL_KEYS, LANGUAGE_ORDER, STORAGE_KEY_SIDEBAR } from '@/utils/constants';
 import { isSupportedLanguage } from '@/utils/language';
 import type { Theme, VisualEffectsMode } from '@/types';
@@ -89,6 +98,17 @@ const sidebarIcons: Record<string, ReactNode> = {
   plugins: <IconSidebarPlugins size={SIDEBAR_ICON_SIZE} />,
   config: <IconSidebarConfig size={SIDEBAR_ICON_SIZE} />,
   logs: <IconSidebarLogs size={SIDEBAR_ICON_SIZE} />,
+  system: <IconSidebarSystem size={SIDEBAR_ICON_SIZE} />,
+};
+
+// 可折叠分组头的图标（对齐上游 v2：分组头 = icon + 文字 + chevron）。
+// 我们原来的分组只有文字标签，这里按语义给每个分组补一个已有图标。
+const navGroupIcons: Record<string, ReactNode> = {
+  overview: <IconChartLine size={SIDEBAR_ICON_SIZE} />,
+  gateway: <IconSlidersHorizontal size={SIDEBAR_ICON_SIZE} />,
+  credentials: <IconKey size={SIDEBAR_ICON_SIZE} />,
+  operations: <IconHardDrive size={SIDEBAR_ICON_SIZE} />,
+  plugins: <IconSidebarPlugins size={SIDEBAR_ICON_SIZE} />,
   system: <IconSidebarSystem size={SIDEBAR_ICON_SIZE} />,
 };
 
@@ -295,6 +315,15 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
       return false;
     }
   });
+  // 可折叠分组展开态：{ [sectionId]: 是否展开 }，按 routeBase 作用域持久化到 localStorage。
+  // 默认全部折叠（空对象），再由下方 effect 自动展开当前激活项所在分组。
+  const navSectionsStorageKey = getNavSectionsStorageKey(routeBase);
+  const [openNavSections, setOpenNavSections] = useState<Record<string, boolean>>(() =>
+    readOpenNavSections(navSectionsStorageKey)
+  );
+  // 记录上一次已自动展开的激活分组 id，用于在渲染期按需自动展开当前激活分组，
+  // 同时避免在同一分组内重复覆盖用户的手动折叠（见下方 activeSectionId 处理）。
+  const [lastAutoExpandedSectionId, setLastAutoExpandedSectionId] = useState<string | null>(null);
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [visualEffectsMenuOpen, setVisualEffectsMenuOpen] = useState(false);
@@ -649,18 +678,22 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
         icon: <PluginSidebarIcon src={resolvePluginAssetURL(resource.pluginLogo, apiBase)} />,
       }))
     : [];
-  const navSections: { titleKey: string; items: NavItem[] }[] = [
+  const navSections: { id: string; titleKey: string; icon: ReactNode; items: NavItem[] }[] = [
     {
+      id: 'overview',
       titleKey: 'nav_groups.overview',
+      icon: navGroupIcons.overview,
+      // Dashboard 对齐上游 v2 拆成常显独立置顶项（不进可折叠分组），故这里不含它。
       items: [
-        dashboardNavItem,
         ...(usageAnalyticsNavItem ? [usageAnalyticsNavItem] : []),
         ...(monitoringNavItem ? [monitoringNavItem] : []),
         ...(usageMaintenanceNavItem ? [usageMaintenanceNavItem] : []),
       ],
     },
     {
+      id: 'gateway',
       titleKey: 'nav_groups.gateway',
+      icon: navGroupIcons.gateway,
       items: [
         {
           path: '/config',
@@ -678,7 +711,9 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
       ],
     },
     {
+      id: 'credentials',
       titleKey: 'nav_groups.credentials',
+      icon: navGroupIcons.credentials,
       items: [
         {path: '/accounts', label: t('nav.accounts', {defaultValue: t('accounts.title')}), shortLabel: navShortLabel('nav.accounts', t('accounts.title')), icon: sidebarIcons.authFiles},
         {
@@ -702,15 +737,21 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
       ],
     },
     {
+      id: 'operations',
       titleKey: 'nav_groups.operations',
+      icon: navGroupIcons.operations,
       items: operationNavItems,
     },
     {
+      id: 'plugins',
       titleKey: 'nav_groups.plugins',
+      icon: navGroupIcons.plugins,
       items: pluginResourceNavItems,
     },
     {
+      id: 'system',
       titleKey: 'nav_groups.system',
+      icon: navGroupIcons.system,
       items: [
         {
           path: '/system',
@@ -722,7 +763,8 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
       ],
     },
   ].filter((section) => section.items.length > 0);
-  const navItems = navSections.flatMap((section) => section.items);
+  // Dashboard 置顶常显，但仍要进入 navItems 以参与激活项判定与路由排序/过渡。
+  const navItems = [dashboardNavItem, ...navSections.flatMap((section) => section.items)];
   const navOrder = navItems.map((item) => item.path);
   const primaryNavPath = (path: string) => {
     if (path === '/dashboard') return '/';
@@ -818,6 +860,50 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
   const standaloneRouteLabel =
     currentPath === '/accounts' ? t('nav.accounts', { defaultValue: t('accounts.title') }) : null;
   const currentRouteLabel = activeNavItem?.label ?? standaloneRouteLabel ?? fullBrandName;
+
+  // 当前激活项所在的可折叠分组 id（Dashboard 为独立置顶项，不归任何分组）。
+  const activeSectionId =
+    activeNavItem && activeNavItem.path !== '/'
+      ? (navSections.find((section) =>
+          section.items.some((item) => item.path === activeNavItem.path)
+        )?.id ?? null)
+      : null;
+
+  // 持久化分组展开态（effect 只向外部系统 localStorage 同步最新 state，不在 effect 内 setState）。
+  useEffect(() => {
+    writeOpenNavSections(navSectionsStorageKey, openNavSections);
+  }, [navSectionsStorageKey, openNavSections]);
+
+  // 渲染期自动展开当前激活项所在分组（React 官方「渲染期按变化调整 state」模式，带变化守卫，
+  // 不放进 effect 以免级联渲染）。仅当 activeSectionId 相对上次变化时才展开，因此同一分组内
+  // 手动折叠会被尊重，直到导航切到别的分组（或从无分组的 Dashboard 再回到该分组）才自动展开。
+  if (activeSectionId !== lastAutoExpandedSectionId) {
+    setLastAutoExpandedSectionId(activeSectionId);
+    if (activeSectionId) {
+      setOpenNavSections((current) =>
+        current[activeSectionId] ? current : { ...current, [activeSectionId]: true }
+      );
+    }
+  }
+
+  // 统一的导航项渲染：图标栏折叠态（无标签）与展开分组态共用，保持激活判定一致。
+  const renderNavLink = (item: NavItem) => (
+    <NavLink
+      key={item.path}
+      to={prefixRouteBase(item.path, routeBase)}
+      end={item.path === '/' || item.exact}
+      className={({ isActive }) =>
+        `nav-item ${item.isSub ? 'nav-item-sub' : ''} ${
+          isActive || matchesNavPath(item, currentPath) ? 'active' : ''
+        }`
+      }
+      onClick={() => setSidebarOpen(false)}
+      title={item.label}
+    >
+      <span className="nav-icon">{item.icon}</span>
+      {showSidebarLabels && <span className="nav-label">{item.label}</span>}
+    </NavLink>
+  );
 
   return (
     <div
@@ -1085,32 +1171,63 @@ function MainLayoutContent({ routeBase = '', demoMode = false }: MainLayoutProps
           </div>
 
           <div className="nav-section">
-            {navSections.map((section, sectionIndex) => (
-              <div className="nav-menu-section" key={`nav-section-${sectionIndex}`}>
-                {showSidebarLabels ? (
-                  <div className="nav-group-label">{t(section.titleKey)}</div>
-                ) : (
-                  sectionIndex > 0 && <div className="nav-menu-divider" aria-hidden="true" />
-                )}
-                {section.items.map((item) => (
-                  <NavLink
-                    key={item.path}
-                    to={prefixRouteBase(item.path, routeBase)}
-                    end={item.path === '/' || item.exact}
-                    className={({ isActive }) =>
-                      `nav-item ${item.isSub ? 'nav-item-sub' : ''} ${
-                        isActive || matchesNavPath(item, currentPath) ? 'active' : ''
-                      }`
-                    }
-                    onClick={() => setSidebarOpen(false)}
-                    title={item.label}
-                  >
-                    <span className="nav-icon">{item.icon}</span>
-                    {showSidebarLabels && <span className="nav-label">{item.label}</span>}
-                  </NavLink>
+            {/* Dashboard 置顶常显，对齐上游 v2：不带 chevron、不归任何可折叠分组。 */}
+            {renderNavLink(dashboardNavItem)}
+            {showSidebarLabels
+              ? // 展开态：对齐上游 v2 的可折叠分组。分组头为按钮（icon + 文字 + chevron），
+                // 点击展开/折叠，子项条件渲染；折叠态持久化并自动展开激活分组。
+                navSections.map((section) => {
+                  const isSectionOpen = !!openNavSections[section.id];
+                  const sectionLabel = t(section.titleKey);
+                  const sectionDomId = `nav-section-${section.id}`;
+                  return (
+                    <div className="nav-menu-section" key={section.id}>
+                      <button
+                        type="button"
+                        className={[
+                          'nav-item',
+                          'nav-section-toggle',
+                          activeSectionId === section.id && !isSectionOpen
+                            ? 'section-has-active'
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        aria-expanded={isSectionOpen}
+                        aria-controls={sectionDomId}
+                        onClick={() =>
+                          setOpenNavSections((current) => ({
+                            ...current,
+                            [section.id]: !current[section.id],
+                          }))
+                        }
+                        title={sectionLabel}
+                      >
+                        <span className="nav-icon">{section.icon}</span>
+                        <span className="nav-label">{sectionLabel}</span>
+                        <span
+                          className={`nav-section-chevron ${isSectionOpen ? 'is-open' : ''}`}
+                          aria-hidden="true"
+                        >
+                          <IconChevronRight size={14} />
+                        </span>
+                      </button>
+                      {isSectionOpen && (
+                        <div className="nav-section-children" id={sectionDomId}>
+                          {section.items.map((item) => renderNavLink(item))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              : // 图标栏折叠态（纯图标、无标签）：保留原有扁平渲染 + 分组间分隔线，
+                // 不做手风琴、不引入 flyout portal。
+                navSections.map((section, sectionIndex) => (
+                  <div className="nav-menu-section" key={section.id}>
+                    {sectionIndex > 0 && <div className="nav-menu-divider" aria-hidden="true" />}
+                    {section.items.map((item) => renderNavLink(item))}
+                  </div>
                 ))}
-              </div>
-            ))}
           </div>
         </aside>
 

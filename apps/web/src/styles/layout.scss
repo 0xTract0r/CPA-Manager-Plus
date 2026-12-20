@@ -482,6 +482,7 @@
 .nav-menu-section {
   display: flex;
   flex-direction: column;
+  margin-top: 8px;
 }
 
 .nav-menu-divider {
@@ -494,19 +495,6 @@
     transparent
   );
   opacity: 0.45;
-}
-
-.nav-group-label {
-  padding: 12px 22px 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--sidebar-text-color) 55%, transparent);
-  user-select: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .nav-item {
@@ -556,6 +544,76 @@
     color: var(--sidebar-active-text-color);
     font-weight: 600;
   }
+}
+
+// 可折叠分组（对齐上游 v2）。分组头复用 .nav-item 基座，额外做按钮化处理，
+// 右侧放一个随展开态旋转的 chevron；展开时在 .nav-section-children 里渲染子项。
+// 仅在展开显示标签态（showSidebarLabels）渲染；图标栏折叠态走扁平渲染，不涉及这些类。
+.nav-section-toggle {
+  border: 0;
+  text-align: left;
+  background: transparent;
+  color: var(--sidebar-text-color);
+  cursor: pointer;
+
+  &:hover .nav-section-chevron {
+    color: currentColor;
+  }
+
+  // 分组折叠、但其内部含当前激活项时，给分组头一个“内部有激活项”的提示态。
+  &.section-has-active {
+    background: color-mix(in srgb, var(--sidebar-hover-bg-color) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sidebar-active-text-color) 22%, transparent);
+    color: var(--sidebar-active-text-color);
+  }
+}
+
+.nav-section-chevron {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--sidebar-text-color) 55%, transparent);
+  transition: color $transition-fast;
+
+  svg {
+    display: block;
+    transition: transform $transition-fast;
+  }
+
+  // IconChevronRight 默认指向右侧，展开时旋转 90° 指向下方。
+  &.is-open svg {
+    transform: rotate(90deg);
+  }
+}
+
+// 展开分组的子项容器。子项在分组内缩进呈现，且隐藏子项图标（分组头已带图标），贴合 v2。
+// 用 .nav-section 前缀抬高特异性，避免被窄屏 .sidebar.collapsed .nav-item 规则在
+// collapsed+open（移动端抽屉）场景下覆盖缩进。
+.nav-section .nav-section-children {
+  display: flex;
+  flex-direction: column;
+}
+
+.nav-section .nav-section-children .nav-item {
+  min-height: 38px;
+  height: auto;
+  margin: 0 12px;
+  padding: 9px 10px 9px 42px;
+  font-size: 14px;
+  font-weight: 400;
+
+  .nav-icon {
+    display: none;
+  }
+}
+
+// 农场子页 / 更新等二级子项：在分组缩进基础上再加一级，保留父子层级。
+.nav-section .nav-section-children .nav-item.nav-item-sub {
+  padding-left: 58px;
 }
 
 // 农场分组下的持久子导航项（账号状态/容器池/资源/用量）：相对父项「农场」轻微缩进，
