@@ -262,7 +262,7 @@ func NormalizeRaw(raw []byte) (Event, error) {
 		AuthIndex:             authIndex,
 		Source:                source,
 		SourceHash:            hashString(sourceRaw),
-		APIKeyHash:            hashString(apiKey),
+		APIKeyHash:            usageCallerHash(apiKey, sourceRaw, requestedModel),
 		AccountSnapshot:       readString(record, "account_snapshot", "accountSnapshot"),
 		AuthLabelSnapshot:     readString(record, "auth_label_snapshot", "authLabelSnapshot"),
 		AuthFileSnapshot:      readString(record, "auth_file_snapshot", "authFileSnapshot"),
@@ -572,6 +572,19 @@ func maxInt64(left, right int64) int64 {
 		return left
 	}
 	return right
+}
+
+// CCBridge supplies a tagged digest of the authenticated caller instead of
+// the credential. Only unwrap the exact source/alias contract, on both paths.
+func usageCallerHash(label, source, alias string) string {
+	if source == "compute-cheap" && alias != "" {
+		if digest, ok := strings.CutPrefix(label, "ccbridge:"+alias+":sha256:"); ok && len(digest) == 2*sha256.Size {
+			if _, err := hex.DecodeString(digest); err == nil {
+				return strings.ToLower(digest)
+			}
+		}
+	}
+	return hashString(label)
 }
 
 func hashString(value string) string {
