@@ -7,6 +7,7 @@ import {
   IconRefreshCw,
   IconSlidersHorizontal,
   IconTimer,
+  IconX,
 } from '@/components/ui/icons';
 import { MonitoringPanel } from '@/features/monitoring/components/MonitoringPanel';
 import type { MonitoringTimeRange } from '@/features/monitoring/hooks/useMonitoringData';
@@ -15,6 +16,7 @@ import styles from '../MonitoringCenterPage.module.scss';
 type MonitoringFiltersPanelProps = {
   masked: boolean;
   hasDrilldown: boolean;
+  conversation?: { title: string; onClear: () => void };
   timeRange: MonitoringTimeRange;
   /**
    * 自定义段的紧凑显示标签(如"最近20天"/"最近20小时"/"07/01~07/14")；
@@ -94,6 +96,7 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
 export function MonitoringFiltersPanel({
   masked,
   hasDrilldown,
+  conversation,
   timeRange,
   customRangeCompactLabel,
   autoRefreshMs,
@@ -152,6 +155,7 @@ export function MonitoringFiltersPanel({
     value && value !== 'all' ? [options.find((o) => o.value === value)?.label ?? '…'] : []
   );
   if (hasDrilldown) activeLabels.push(t('monitoring.drilldown_active'));
+  const scopeTitle = masked ? '******' : conversation?.title;
   const isCustomActive = !QUICK_TIME_RANGE_VALUES.has(timeRange);
 
   return (
@@ -192,12 +196,27 @@ export function MonitoringFiltersPanel({
         </div>
 
         <div className={styles.controlBarSecondaryRow}>
-          <div className={styles.filterSearchInputWrap}>
+          <div
+            className={styles.filterSearchInputWrap}
+            data-scoped={conversation ? 'true' : undefined}
+          >
+            {conversation && (
+              <button
+                type="button"
+                className={styles.conversationScope}
+                aria-label={t('monitoring.name_remove')}
+                title={masked ? undefined : scopeTitle}
+                onClick={conversation.onClear}
+              >
+                <span>{t('monitoring.conversation')} · {scopeTitle}</span>
+                <IconX size={13} aria-hidden="true" />
+              </button>
+            )}
             <MonitoringSearchInput
               masked={masked}
               value={searchInput}
               onChange={onSearchChange}
-              placeholder={t('monitoring.search_placeholder')}
+              placeholder={conversation ? t('monitoring.name_continue') : t('monitoring.search_placeholder')}
               className={styles.filterSearchInput}
             />
           </div>

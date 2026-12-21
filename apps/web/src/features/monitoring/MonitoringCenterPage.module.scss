@@ -1349,6 +1349,56 @@
   margin-bottom: 0;
 }
 
+// 选中会话与关键词共用搜索框，给输入光标和搜索图标保留空间。
+.filterSearchInputWrap[data-scoped] {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding-inline-start: 5px;
+  border: 1px solid var(--app-input-border);
+  border-radius: 12px;
+  background: var(--app-input-bg);
+
+  &:focus-within {
+    background: var(--app-input-bg-focus);
+    border-color: var(--app-input-border-focus);
+    box-shadow: 0 0 0 1px var(--app-input-border-focus) inset;
+  }
+
+  :global(.form-group) { flex: 1 1 0; }
+
+  .filterSearchInput {
+    height: 32px;
+    min-height: 0;
+    padding-inline: 9px 32px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.conversationScope {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(65%, 320px, 100% - 98px);
+  height: 26px;
+  padding: 0 6px 0 9px;
+  color: var(--monitor-ink);
+  background: var(--surface-subtle-strong);
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  svg { flex: none; }
+  &:hover, &:focus-visible { box-shadow: inset 0 0 0 1px var(--monitor-accent); }
+}
+
 .filterChip {
   display: inline-flex;
   align-items: center;
@@ -3183,6 +3233,17 @@
   font-size: 13px;
 }
 
+.realtimeTable .primaryCell .realtimeConversationName[role='button'] {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  &:hover, &:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    color: var(--monitor-ink);
+  }
+}
+
 // 对话在紧凑预览中归入来源列，来源主识别优先级不变。
 .realtimeTable .primaryCell .realtimeConversationName {
   display: block;
@@ -3231,53 +3292,67 @@
 
 // 紧凑表按内容设置最小行高，不裁剪明细或状态。
 .table.realtimeTable.realtimeCompactTable {
-  // 先保证完整日期和速度单位可读，宽度不足时滚动而不是压缩字段。
-  // 以下为各列「内容所需」的基础宽度（窄屏横滚时的实际列宽）；宽屏富余按下方规则分配。
-  // 窄屏仍给可滚动区留出完整用量列的宽度。
-  --realtime-col-time: clamp(92px, 100cqw - 162px, 104px);
+  // 列宽包含内边距。状态保留两个 22px 操作区，避免短字段被宽屏余量拉开。
+  --realtime-cell-padding: 6px;
+  --realtime-col-time: clamp(92px, 100cqw - 162px, 96px);
   --realtime-col-model: 132px;
-  --realtime-col-reasoning: 92px;
-  --realtime-col-recent: 58px;
-  --realtime-col-status: 108px;
-  // 默认按左右各 10px 的表头内边距预留信息图标。
-  --realtime-col-success: 74px;
+  --realtime-col-reasoning: 88px;
+  --realtime-col-recent: 62px;
+  --realtime-col-status: 102px;
+  --realtime-col-tps: 78px;
+  --realtime-col-latency: 112px;
+  --realtime-col-success: 66px;
   --realtime-col-calls: 56px;
-  --realtime-col-tps: 84px;
-  --realtime-col-latency: 122px;
-  // 用量三行「总量 / 输入·输出 / 命中·未中」：2026-11-19 真实快照首 50 行最长自然宽 122px，
-  // 中文 6 位极值「命中 999.9K · 未中 999.9K」约 136px；160px 去掉左右 8px 内边距后留 144px，
-  // 保持三行。英/俄极端大值会在「·」处换行而非裁切，精确值仍在浮层。
-  --realtime-col-usage: 160px;
-  --realtime-col-cache: 86px;
-  --realtime-col-cost: 72px;
-  // 来源列合并账号、Key 和对话。手机上给固定时间列留足空间，长文本截断后可展开。
+  --realtime-col-usage: 144px;
+  --realtime-col-cache: 76px;
+  --realtime-col-cost: 66px;
   --realtime-source-width: 180px;
-  --realtime-source-limit: var(--realtime-source-width);
-  &.realtimeCompactWithTitle {
-    --realtime-source-width: 248px;
-    --realtime-source-limit: 310px;
+
+  // 较长的本地化表头、状态文字与计量单位按各自所需的宽度预留。
+  &:lang(en), &:lang(ru) {
+    --realtime-source-width: 190px;
+    --realtime-col-reasoning: 136px;
+    --realtime-col-status: 132px;
+    --realtime-col-tps: 120px;
+    --realtime-col-latency: 124px;
+    --realtime-col-success: 118px;
+    --realtime-col-usage: 168px;
+    --realtime-col-cache: 96px;
   }
 
-  // 中等宽度收紧单元格内边距，横滚至花费时为前面的状态和速度留出空间。
-  @container realtime-logs (min-width: 900px) and (max-width: 1200px) {
-    --realtime-col-time: 96px;
-    --realtime-col-status: 104px;
-    --realtime-col-tps: 76px;
-    --realtime-col-latency: 112px;
-    --realtime-col-success: 66px;
-    --realtime-col-calls: 44px;
-    --realtime-col-cache: 76px;
-    --realtime-col-cost: 64px;
+  &:lang(ru) {
+    --realtime-col-reasoning: 164px;
+    --realtime-col-recent: 68px;
+    --realtime-col-tps: 152px;
+    --realtime-col-calls: 68px;
+    --realtime-col-cache: 78px;
+  }
 
-    --realtime-cell-padding: 6px;
-    thead th { padding-inline: var(--realtime-cell-padding); }
+  &.realtimeCompactWithTitle {
+    --realtime-source-width: 200px;
+  }
+
+  thead th {
+    padding-inline: var(--realtime-cell-padding);
   }
 
   thead th:nth-child(2) {
     text-transform: none;
+    white-space: normal;
   }
 
-  // 宽屏优先留出标题空间。用量保持 160px，其余 11 列均分余量。
+  // 紧凑表中短数值在表头下居中，避免与左对齐的状态或用量形成双倍空隙。
+  thead th:nth-child(5),
+  .realtimeNumericColumn:not(.realtimeCostCell) {
+    text-align: center !important;
+  }
+
+  .recentStatusCell {
+    min-width: 0;
+    justify-content: center;
+  }
+
+  // 窄屏要给左侧固定时间列留出空间。
   --realtime-source-base: clamp(
     148px,
     100cqw - var(--realtime-col-time) - 2px,
@@ -3289,13 +3364,14 @@
       var(--realtime-col-calls) + var(--realtime-col-tps) + var(--realtime-col-latency) +
       var(--realtime-col-usage) + var(--realtime-col-cache) + var(--realtime-col-cost)
   );
+  // 优先将模型列从 132px 扩至 244px（本地快照长模型名宽 232px），再由含模型在内的九列均分余量。
   --realtime-compact-share: calc(
-    max(0px, 100cqw - var(--realtime-compact-fixed) - var(--realtime-source-limit)) / 11
+    max(0px, 100cqw - var(--realtime-compact-fixed) - var(--realtime-source-base) - 112px) / 9
   );
   min-width: calc(var(--realtime-compact-fixed) + var(--realtime-source-base));
   width: 100%;
 
-  // 列序与 RealtimeEventsPanel 的紧凑表头一致。来源列吸收弹性宽度与舍入误差。
+  // 保持来源、状态、用量和花费宽度固定。模型列还会吸收取整余量。
   @each $index, $column in (
     1: time,
     2: source,
@@ -3313,9 +3389,11 @@
   ) {
     col:nth-child(#{$index}) {
       @if $column == source {
+        width: var(--realtime-source-base);
+      } @else if $column == model {
         width: auto;
-      } @else if $column == usage {
-        width: var(--realtime-col-usage);
+      } @else if $column == status or $column == usage or $column == cost {
+        width: var(--realtime-col-#{$column});
       } @else {
         width: calc(var(--realtime-col-#{$column}) + var(--realtime-compact-share));
       }
@@ -3331,7 +3409,7 @@
   }
 
   tbody td {
-    padding: 7px var(--realtime-cell-padding, 8px);
+    padding: 7px var(--realtime-cell-padding);
     font-size: 12px;
     line-height: 18px;
     border-top: 0;
@@ -3353,9 +3431,13 @@
   .realtimeModelTextClamp {
     display: block;
     -webkit-line-clamp: unset;
-    white-space: nowrap;
     font-size: 12px;
     line-height: 18px;
+  }
+
+  // 同时显示解析模型和提供方时，三项各占一行，完整内容沿用模型浮层。
+  .realtimeModelCell:has(> small + small) .realtimeModelTextClamp {
+    white-space: nowrap !important;
   }
 
   .realtimeCompactSource {
@@ -3387,7 +3469,7 @@
 
     @container realtime-logs (max-width: 290px) {
       gap: 2px;
-      > [data-email-visibility='masked'] { max-width: 74%; }
+      > [data-email-visibility='masked']:not(:only-child) { max-width: 74%; }
     }
   }
 
@@ -3404,6 +3486,15 @@
     cursor: help;
 
     &:only-child { max-width: 100%; }
+    &[data-email-visibility='masked'] {
+      cursor: default;
+      text-decoration: none;
+    }
+  }
+
+  thead th:nth-child(11),
+  tbody td:nth-child(11) {
+    padding-inline: 4px;
   }
 
   .realtimeCompactUsage {
@@ -3423,21 +3514,20 @@
 
   .realtimeCompactFlow {
     display: flex;
-    gap: 4px;
     font-size: 11px;
     line-height: 15px;
     color: var(--monitor-muted);
     white-space: nowrap;
 
+    // 输入与命中、输出与未中纵向对齐。长数值优先占用分隔符两侧的留白。
     > span {
-      min-width: 0;
+      flex: 1;
+      min-width: max-content;
     }
 
-    flex-wrap: wrap;
-    row-gap: 0;
-
     > span[aria-hidden] {
-      flex: none;
+      flex: 0 1 10px;
+      text-align: center;
     }
   }
 }
@@ -3496,7 +3586,7 @@
   .realtimeCompactStatus {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     white-space: nowrap;
   }
 

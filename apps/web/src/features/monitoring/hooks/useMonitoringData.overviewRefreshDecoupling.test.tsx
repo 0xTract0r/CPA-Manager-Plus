@@ -78,6 +78,7 @@ vi.mock('./useMonitoringAnalytics', () => ({
 }));
 
 import { useMonitoringData } from './useMonitoringData';
+import { loadMonitoringMetaPayload } from '../services/monitoringMetaService';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -144,6 +145,36 @@ describe('useMonitoringData overview aggregation refresh decoupling', () => {
       await latest!.refreshMeta(false, { forceOverview: false });
     });
   };
+
+  it('advances live requests during a slow account lookup and retains labels on timeout', async () => {
+    await act(async () => {
+      renderer = create(<Harness timeRange="24h" />);
+    });
+    const load = vi.mocked(loadMonitoringMetaPayload);
+    load.mockClear();
+    const previous = latest!.authFiles;
+    expect(previous).toHaveLength(1);
+    let resolve!: (payload: Awaited<ReturnType<typeof loadMonitoringMetaPayload>>) => void;
+    load.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    await backgroundTick(BASE_MS + 5000);
+    expect(load).not.toHaveBeenCalled();
+    for (const tick of [30_000, 35_000, 40_000]) {
+      nowValue = BASE_MS + tick;
+      await act(async () => {
+        void latest!.refreshMeta(false, { forceOverview: false });
+      });
+      expect(latestEventsParams.nowMs).toBe(nowValue);
+    }
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolve({ authFiles: [], channels: [], error: 'Account timeout', authFailed: true, channelsFailed: false });
+    });
+    expect(latest!.authFiles).toBe(previous);
+    expect(latest!.error).toContain('Account timeout');
+    await act(async () => latest!.refreshMeta(false));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(latest!.error).toBe('');
+  });
 
   it('keeps event polling live while the cancelled overview waits for manual refresh', async () => {
     await act(async () => {

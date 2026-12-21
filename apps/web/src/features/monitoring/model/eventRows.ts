@@ -227,6 +227,8 @@ export const buildEventRows = (
         requestId: requestId || undefined,
         sessionId: readString(detail.session_id) || undefined,
         conversationTitle: readString(detail.conversation_title) || undefined,
+        conversationMode: detail.conversation_mode,
+        conversationFixed: detail.conversation_fixed,
         taskKey,
         searchText: buildSearchText(
           detail.conversation_title,

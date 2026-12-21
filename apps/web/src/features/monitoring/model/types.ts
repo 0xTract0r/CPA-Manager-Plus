@@ -157,6 +157,8 @@ export type MonitoringFailureRow = {
 export type MonitoringEventRow = {
   sessionId?: string;
   conversationTitle?: string;
+  conversationMode?: string;
+  conversationFixed?: boolean;
   telemetry?: RequestTelemetry;
   id: string;
   timestamp: string;
@@ -363,6 +365,7 @@ export type MonitoringMetadata = {
 };
 
 export interface MonitoringScopeFilters {
+  sessionId?: string;
   unresolvedModel?: string;
   authIndex?: string;
   requestId?: string;
@@ -436,6 +439,7 @@ export interface UseMonitoringDataReturn {
   // 仅在「切时间窗」转场时为 true(同窗后台刷新恒 false)，供 KPI 卡片「更新中」遮罩判定。
   overviewDataStale: boolean;
   hasPresentationSnapshot: boolean;
+  refreshTitles: () => void;
   refreshMeta: (showLoading?: boolean, options?: { forceOverview?: boolean }) => Promise<void>;
   loadMoreEvents: () => void;
 }

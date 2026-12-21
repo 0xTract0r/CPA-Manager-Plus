@@ -72,6 +72,7 @@ type Filters struct {
 	UnresolvedModels []string `json:"unresolved_models"`
 	ResolvedModels   []string `json:"resolved_models"`
 	RequestIDs       []string `json:"request_ids"`
+	SessionID        string   `json:"session_id,omitempty"`
 	Models           []string `json:"models"`
 	Providers        []string `json:"providers"`
 	Accounts         []string `json:"accounts"`
@@ -619,6 +620,8 @@ type EventsResponse struct {
 
 type EventRow struct {
 	SessionID              string                        `json:"session_id,omitempty"`
+	ConversationMode       string                        `json:"conversation_mode,omitempty"`
+	ConversationFixed      bool                          `json:"conversation_fixed,omitempty"`
 	ConversationTitle      string                        `json:"conversation_title,omitempty"`
 	RequestID              string                        `json:"request_id,omitempty"`
 	EventHash              string                        `json:"event_hash"`
@@ -1244,6 +1247,7 @@ func buildFilter(req Request) store.AnalyticsFilter {
 	}
 	return store.AnalyticsFilter{
 		RequestIDs:        req.Filters.RequestIDs,
+		SessionID:         strings.TrimSpace(req.Filters.SessionID),
 		FromMS:            req.FromMS,
 		ToMS:              req.ToMS,
 		SearchQuery:       req.SearchQuery,
@@ -2575,8 +2579,9 @@ func buildEvents(page store.EventsPage, totalCount int64) *EventsResponse {
 	items := make([]EventRow, 0, len(page.Items))
 	for _, item := range page.Items {
 		items = append(items, EventRow{
-			SessionID:              item.SessionID,
-			ConversationTitle:      item.ConversationTitle,
+			SessionID:         item.SessionID,
+			ConversationTitle: item.ConversationTitle,
+			ConversationMode:  item.ConversationMode, ConversationFixed: item.ConversationFixed,
 			RequestID:              item.RequestID,
 			EventHash:              item.EventHash,
 			TimestampMS:            item.TimestampMS,

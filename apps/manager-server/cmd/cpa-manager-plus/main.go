@@ -111,7 +111,16 @@ func runServer() {
 	)
 	serverApp.AppContext().AutomationRuntimeService = automationRuntime
 	automationRuntime.Start(ctx)
+	titles := worker.NewConversationTitles(db.Settings, func(ctx context.Context) (string, string) {
+		setup, ok, err := serverApp.AppContext().ManagerConfigService.ResolveSetup(ctx)
+		if err != nil || !ok {
+			return "", ""
+		}
+		return setup.CPAUpstreamURL, setup.ManagementKey
+	})
+	go titles.Run(ctx)
 	manager.SetUsageEventHandler(worker.NewUsageEventFanout(
+		titles,
 		automationRuntime.UsageEventHandler(),
 		accountHistoryRollupWorker,
 		dashboardHourlyRollupWorker,

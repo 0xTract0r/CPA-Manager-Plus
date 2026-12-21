@@ -675,6 +675,21 @@ describe('resolveMonitoringDisplayEventItems', () => {
     failed: false,
   });
 
+  it('refreshes names across cached pages even when the event hash is unchanged', () => {
+    const one = { ...createAnalyticsEvent('a', 20), session_id: 'sid', conversation_title: '同步' };
+    const updated = { ...one, conversation_title: '改名', conversation_mode: 'manual', conversation_fixed: true };
+    const older = { ...one, event_hash: 'b', timestamp_ms: 10 };
+    const other = { ...one, session_id: 'other', event_hash: 'c' };
+    const result = resolveMonitoringDisplayEventItems({
+      analyticsData: null, currentPageItems: [updated], eventsPageItems: [one, older, other],
+      eventsBeforeMs: null, dataStale: false,
+    });
+    expect(result[0]).toEqual(updated);
+    expect(result[1]).toMatchObject({ event_hash: 'b', conversation_title: '改名', conversation_fixed: true });
+    expect(result[2]).toBe(other);
+    expect(older.conversation_title).toBe('同步');
+  });
+
   it('reuses persisted page items while the analytics response has no new event page', () => {
     const eventsPageItems = [createAnalyticsEvent('event-1', 1_768_759_000_000)];
 

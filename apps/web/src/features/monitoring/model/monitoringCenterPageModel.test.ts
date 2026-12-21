@@ -1264,6 +1264,16 @@ describe('buildTokenSummary', () => {
     expect(legacy.rate.value).toBe('37.5%');
   });
 
+  it('keeps I/O shares for rounding-level discrepancies without changing the reported total', () => {
+    const summary = createSummary({cacheInputTokens: 2_567_858_893, outputTokens: 5_283_255, totalTokens: 2_573_142_689});
+    const result = buildTokenSummary(summary, 'en', t);
+    expect(result.input.share).toBe('99.8%');
+    expect(result.output.share).toBe('0.2%');
+    expect(result.total.valueTitle).toBe('2,573,142,689');
+    expect(buildTokenSummary({...summary, totalTokens: 4_000_000_000}, 'en', t).input.share).toBeNull();
+    expect(buildTokenSummary({...summary, totalTokens: 1_000_000_000}, 'en', t).output.share).toBeNull();
+  });
+
   it('keeps missing rates distinct from zero hits', () => {
     const empty = buildTokenSummary(createSummary({inputTokens: 0, outputTokens: 0, totalTokens: 0}), 'en', t);
     expect(empty.rate.value).toBe('--');
