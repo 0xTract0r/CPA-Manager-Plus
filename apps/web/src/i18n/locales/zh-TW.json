@@ -1,5 +1,13 @@
 {
   "private_routes": {
+    "compaction": "上下文壓縮",
+    "mode_standard": "標準摘要",
+    "mode_structured": "結構化摘要",
+    "mode_structured_recent": "結構化摘要與近期摘記",
+    "hint_standard": "沿用原有摘要方式。僅影響下一次壓縮。",
+    "hint_structured": "區分使用者要求、已完成的操作、待確認的結果與下一步。下次壓縮生效。",
+    "hint_structured_recent": "在結構化摘要中加入近期工具執行情況。下次壓縮生效。",
+    "mode_reset": "變更位址或上游模型後恢復標準摘要。變更位址也會使舊摘要失效。",
     "title": "私有路由",
     "enabled": "啟用私有路由",
     "on": "已啟用",

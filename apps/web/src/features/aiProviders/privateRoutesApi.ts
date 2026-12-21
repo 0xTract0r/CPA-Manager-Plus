@@ -1,6 +1,9 @@
 import nacl from 'tweetnacl';
 import { apiClient } from '@/services/api/client';
 
+export const compactionModes = ['standard', 'structured', 'structured_recent'] as const;
+export type CompactionMode = (typeof compactionModes)[number];
+
 export type RouteSettings = {
   provider_name: string;
   base_url: string;
@@ -10,6 +13,7 @@ export type RouteSettings = {
   upstream_model: string;
   vision_model: string;
   disabled: boolean;
+  compaction_mode?: CompactionMode;
 };
 
 export type PrivateRoute = RouteSettings & { id: string };
@@ -26,16 +30,19 @@ export type RouteChange =
 
 const endpoint = '/config/private-routes';
 
-export function routeSettings(route?: PrivateRoute): RouteSettings {
+export function routeSettings(route?: PrivateRoute, clone = false): RouteSettings {
+  // Only an explicit capability from this gateway enables the editor.
+  const mode = route?.compaction_mode;
   return {
     provider_name: route?.provider_name ?? '',
     base_url: route?.base_url ?? '',
-    alias: route?.alias ?? '',
+    alias: clone ? '' : (route?.alias ?? ''),
     display_name: route?.display_name ?? '',
     description: route?.description ?? '',
     upstream_model: route?.upstream_model ?? '',
     vision_model: route?.vision_model ?? 'off',
-    disabled: route?.disabled ?? false,
+    disabled: clone || (route?.disabled ?? false),
+    ...(!clone && mode && compactionModes.includes(mode) ? { compaction_mode: mode } : {}),
   };
 }
 

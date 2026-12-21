@@ -68,11 +68,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
   );
 
   function edit(route?: PrivateRoute, clone = false) {
-    const settings = routeSettings(route);
-    if (clone) {
-      settings.alias = '';
-      settings.disabled = true;
-    }
+    const settings = routeSettings(route, clone);
     setError('');
     setDraft({ id: clone ? '' : (route?.id ?? ''), initial: settings });
   }
@@ -183,6 +179,11 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                     {text('vision')} ·{' '}
                     {item.vision_model === 'off' ? text('vision_off') : item.vision_model}
                   </span>
+                  {item.compaction_mode && (
+                    <span className={styles.note}>
+                      {text('compaction')} · {text('mode_' + item.compaction_mode)}
+                    </span>
+                  )}
                 </div>
                 <div className={styles.controls}>
                   <span data-testid={'private-route-toggle-' + item.id}>
