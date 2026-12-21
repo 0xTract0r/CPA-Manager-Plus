@@ -169,7 +169,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
               >
                 <div className={styles.block}>
                   <strong>{item.display_name}</strong>
-                  <code>{item.alias}</code>
+                  {item.alias !== item.display_name && <code>{item.alias}</code>}
                 </div>
                 <div className={styles.block}>
                   <span>
@@ -243,6 +243,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
       {draft && (
         <PrivateRouteEditor
           draft={draft}
+          visionModels={info?.vision_models}
           busy={busy}
           disabled={locked}
           error={error}
