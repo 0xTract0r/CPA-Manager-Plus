@@ -85,9 +85,10 @@
 }
 
 .controls {
-  justify-content: flex-start;
+  justify-content: flex-end;
   @media (max-width: 1050px) {
     grid-column: 1 / -1;
+    justify-content: flex-start;
   }
 
   > span {

@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import {
   compactionModes,
+  visionChoices,
   isPublicBase,
   normalizeBase,
   type RouteChange,
@@ -17,6 +18,7 @@ import styles from './PrivateRoutes.module.scss';
 export type RouteDraft = { id: string; initial: RouteSettings };
 type Props = {
   draft: RouteDraft;
+  visionModels?: string[];
   busy: boolean;
   disabled: boolean;
   error: string;
@@ -27,6 +29,7 @@ type Props = {
 
 export function PrivateRouteEditor({
   draft,
+  visionModels,
   busy,
   disabled,
   error,
@@ -65,7 +68,10 @@ export function PrivateRouteEditor({
     (value) =>
       typeof value === 'string' && (/cck_/i.test(value) || (key.length >= 8 && value.includes(key)))
   );
+  const choices = visionChoices(visionModels);
+  const unavailable = fields.vision_model !== 'off' && !choices.includes(fields.vision_model);
   const valid =
+    (!unavailable || (!!id && fields.vision_model === initial.vision_model)) &&
     !aliasConflict &&
     aliasOK &&
     upstreamOK &&
@@ -77,8 +83,8 @@ export function PrivateRouteEditor({
   const changed = !!key || JSON.stringify(settings) !== JSON.stringify(initial);
   const models = [
     { value: 'off', label: text('vision_off') },
-    { value: 'gpt-6.2-sol', label: 'gpt-6.2-sol' },
-    { value: 'gpt-6.1-sol', label: 'gpt-6.1-sol' },
+    ...choices.map((value) => ({ value, label: value })),
+    ...(unavailable ? [{ value: fields.vision_model, label: fields.vision_model }] : []),
   ];
 
   return (
@@ -168,16 +174,16 @@ export function PrivateRouteEditor({
             setFields({ ...fields, base_url: e.target.value });
           }}
         />
-        <Input
-          label={text('upstream')}
-          required
-          disabled={disabled}
-          value={fields.upstream_model}
-          maxLength={160}
-          onChange={(e) => setFields({ ...fields, upstream_model: e.target.value })}
-          error={fields.upstream_model && !upstreamOK ? text('bad_model') : undefined}
-        />
         <div className={styles.pair}>
+          <Input
+            label={text('upstream')}
+            required
+            disabled={disabled}
+            value={fields.upstream_model}
+            maxLength={160}
+            onChange={(e) => setFields({ ...fields, upstream_model: e.target.value })}
+            error={fields.upstream_model && !upstreamOK ? text('bad_model') : undefined}
+          />
           <Input
             label={text('alias')}
             required
@@ -193,6 +199,16 @@ export function PrivateRouteEditor({
                   : undefined
             }
           />
+        </div>
+        {id === 'legacy' && <div className={styles.note}>{text('compat')}</div>}
+        <Input
+          label={text('description')}
+          disabled={disabled}
+          value={fields.description}
+          maxLength={240}
+          onChange={(e) => setFields({ ...fields, description: e.target.value })}
+        />
+        <div className={initial.compaction_mode ? styles.pair : undefined}>
           <div className={styles.vision}>
             <label htmlFor="cc-vision">{text('vision')}</label>
             <Select
@@ -203,42 +219,37 @@ export function PrivateRouteEditor({
               disabled={disabled}
               onChange={(v) => setFields({ ...fields, vision_model: v })}
             />
-          </div>
-        </div>
-        {id === 'legacy' && <div className={styles.note}>{text('compat')}</div>}
-        {initial.compaction_mode && (
-          <div className={styles.vision}>
-            {settings.compaction_mode && (
-              <>
-                <label htmlFor="route-compaction">{text('compaction')}</label>
-                <Select
-                  id="route-compaction"
-                  ariaLabel={text('compaction')}
-                  value={settings.compaction_mode}
-                  options={compactionModes.map((value) => ({
-                    value,
-                    label: text('mode_' + value),
-                  }))}
-                  disabled={disabled}
-                  onChange={(value) => {
-                    const mode = compactionModes.find((item) => item === value);
-                    if (mode) setFields({ ...fields, compaction_mode: mode });
-                  }}
-                />
-              </>
-            )}
             <div className={styles.note} role="status">
-              {text(targetChanged ? 'mode_reset' : 'hint_' + settings.compaction_mode)}
+              {text(unavailable ? 'vision_unavailable' : 'vision_hint')}
             </div>
           </div>
-        )}
-        <Input
-          label={text('description')}
-          disabled={disabled}
-          value={fields.description}
-          maxLength={240}
-          onChange={(e) => setFields({ ...fields, description: e.target.value })}
-        />
+          {initial.compaction_mode && (
+            <div className={styles.vision}>
+              {settings.compaction_mode && (
+                <>
+                  <label htmlFor="route-compaction">{text('compaction')}</label>
+                  <Select
+                    id="route-compaction"
+                    ariaLabel={text('compaction')}
+                    value={settings.compaction_mode}
+                    options={compactionModes.map((value) => ({
+                      value,
+                      label: text('mode_' + value),
+                    }))}
+                    disabled={disabled}
+                    onChange={(value) => {
+                      const mode = compactionModes.find((item) => item === value);
+                      if (mode) setFields({ ...fields, compaction_mode: mode });
+                    }}
+                  />
+                </>
+              )}
+              <div className={styles.note} role="status">
+                {text(targetChanged ? 'mode_reset' : 'hint_' + settings.compaction_mode)}
+              </div>
+            </div>
+          )}
+        </div>
         <Input
           type="password"
           label="API Key"
