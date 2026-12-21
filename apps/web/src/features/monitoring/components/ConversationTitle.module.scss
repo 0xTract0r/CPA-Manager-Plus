@@ -25,6 +25,14 @@
   cursor: pointer;
   color: #285485;
   background: #dce8f4;
+  &[data-mode='synced'] {
+    color: #196343;
+    background: #d8f1e5;
+  }
+  &[data-mode='pending'] {
+    color: var(--text-secondary);
+    background: var(--surface-subtle);
+  }
   &[data-mode='manual'] {
     color: #79501d;
     background: #f6e6c7;
@@ -38,6 +46,10 @@
 :global([data-theme='dark']) .tag {
   color: #bedbff;
   background: #243e5e;
+  &[data-mode='synced'] {
+    color: #a4e8c8;
+    background: #193e33;
+  }
   &[data-mode='manual'] {
     color: #ffdaa1;
     background: #49361d;

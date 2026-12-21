@@ -24,24 +24,33 @@ export function TitleLine({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const manual = row.conversationMode === 'manual';
-  const mode = t(manual ? 'monitoring.name_manual' : 'monitoring.name_auto');
-  const label =
-    mode +
-    ' · ' +
-    t(
-      row.conversationFixed
-        ? 'monitoring.name_locked'
-        : row.conversationMode === 'luna'
-          ? 'monitoring.name_luna'
-          : 'monitoring.name_edit'
-    );
+  // 兼容旧面板数据。旧的 auto / 缺少模式的已命名记录来自客户端同步。
+  const source = !row.conversationTitle
+    ? 'pending'
+    : row.conversationMode === 'manual' || row.conversationMode === 'luna'
+      ? row.conversationMode
+      : 'synced';
+  const mode = {
+    pending: t('monitoring.name_set'),
+    synced: t('monitoring.name_synced'),
+    luna: t('monitoring.name_auto'),
+    manual: t('monitoring.name_manual'),
+  }[source];
+  const origin = {
+    pending: t('monitoring.name_edit'),
+    synced: t('monitoring.name_synced_hint'),
+    luna: t('monitoring.name_luna'),
+    manual: t('monitoring.name_manual_source'),
+  }[source];
+  const label = [mode, origin, row.conversationFixed && t('monitoring.name_locked')]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className={styles.line}>
       <button
         type="button"
         className={styles.tag}
-        data-mode={manual ? 'manual' : 'auto'}
+        data-mode={source}
         data-fixed={!!row.conversationFixed}
         aria-label={label}
         title={label}
@@ -124,7 +133,7 @@ export function TitleEditor({ row, save, close }: Props & { row: MonitoringEvent
               setFixed(false);
             }}
           >
-            {t('monitoring.name_auto')}
+            {t('monitoring.name_follow')}
           </button>
           <button type="button" aria-pressed={manual} onClick={() => setManual(true)}>
             {t('monitoring.name_manual')}
@@ -140,7 +149,9 @@ export function TitleEditor({ row, save, close }: Props & { row: MonitoringEvent
           />
         ) : (
           <>
-            <div className={styles.current}>{current || t('monitoring.conversation_pending')}</div>
+            {row.conversationMode !== 'manual' && (
+              <div className={styles.current}>{current || t('monitoring.conversation_pending')}</div>
+            )}
             <small>{t('monitoring.name_auto_hint')}</small>
           </>
         )}

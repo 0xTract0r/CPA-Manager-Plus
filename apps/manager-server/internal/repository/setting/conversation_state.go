@@ -14,11 +14,12 @@ const statePrefix = "conversation-state:"
 const policyKey = "conversation-luna-caller"
 
 type TitleState struct {
-	Manual    string
-	Pinned    string
-	Generated string
-	AttemptMS int64
-	Synced    string `json:"-"`
+	Manual     string
+	Pinned     string
+	PinnedMode string `json:",omitempty"`
+	Generated  string
+	AttemptMS  int64
+	Synced     string `json:"-"`
 }
 
 func (s TitleState) Display() (string, string, bool) {
@@ -26,10 +27,14 @@ func (s TitleState) Display() (string, string, bool) {
 		return s.Manual, "manual", s.Pinned != ""
 	}
 	if s.Pinned != "" {
-		return s.Pinned, "auto", true
+		// 老数据只保存了固定文本。生成名仍在原字段，优先匹配明确的来源。
+		if s.PinnedMode == "luna" || (s.PinnedMode == "" && s.Pinned == s.Generated && s.Pinned != s.Synced) {
+			return s.Pinned, "luna", true
+		}
+		return s.Pinned, "synced", true
 	}
 	if s.Synced != "" {
-		return s.Synced, "auto", false
+		return s.Synced, "synced", false
 	}
 	if s.Generated != "" {
 		return s.Generated, "luna", false
@@ -159,9 +164,9 @@ func (r *repository) EditTitles(ctx context.Context, mode string, items []TitleE
 		default:
 			return 0, errors.New("invalid action")
 		}
-		s.Pinned = ""
+		s.Pinned, s.PinnedMode = "", ""
 		if item.Fixed && mode != "import" {
-			s.Pinned, _, _ = s.Display()
+			s.Pinned, s.PinnedMode, _ = s.Display()
 			if s.Pinned == "" {
 				return 0, errors.New("no title to pin")
 			}

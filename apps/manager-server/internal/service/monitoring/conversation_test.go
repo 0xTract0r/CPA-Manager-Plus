@@ -39,7 +39,7 @@ func TestConversationTitlesAnalytics(t *testing.T) {
 	if rows[1].SessionID == "" || rows[1].ConversationTitle != "" || !rows[1].Failed || (rows[1].FailStatusCode == nil || *rows[1].FailStatusCode != 429) {
 		t.Fatal("unmatched failure changed")
 	}
-	if rows[2].SessionID != id || rows[2].ConversationTitle != "新标题" || rows[2].InputTokens != 12345 {
+	if rows[2].SessionID != id || rows[2].ConversationTitle != "新标题" || rows[2].ConversationMode != "synced" || rows[2].InputTokens != 12345 {
 		t.Fatalf("matched row: %+v", rows[2])
 	}
 	if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{{SessionID: "invalid", Title: "bad", UpdatedAtMS: 1}}); err == nil {
@@ -117,5 +117,77 @@ func TestTitleSearchAndWeightedCacheAcrossPages(t *testing.T) {
 	req.Filters = Filters{Models: []string{"claude-b"}}
 	if run().Summary.TotalCalls != 0 {
 		t.Fatal("title escaped explicit model filter")
+	}
+}
+
+func TestConversationTitleSourcesSurvivePin(t *testing.T) {
+	ctx := context.Background()
+	db := newMonitoringTestStore(t)
+	const id = "codex:00000000-0000-0000-0000-000000000001"
+	if _, err := db.InsertEvents(ctx, []usage.Event{{EventHash: "a", TimestampMS: 1001, Model: "gpt", RawJSON: `{"session_id":"` + id + `"}`}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(title, mode string, fixed bool) {
+		t.Helper()
+		res, err := New(db).Analytics(ctx, Request{FromMS: 1000, ToMS: 2000, NowMS: 2000, Include: Include{EventsPage: &EventsPage{Limit: 10}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := res.Events.Items[0]
+		if row.ConversationTitle != title || row.ConversationMode != mode || row.ConversationFixed != fixed {
+			t.Fatalf("unexpected title %q mode %q fixed %t", row.ConversationTitle, row.ConversationMode, row.ConversationFixed)
+		}
+	}
+	edit := func(action, title string, fixed bool) {
+		t.Helper()
+		if n, err := db.Settings.EditTitles(ctx, action, []setting.TitleEdit{{SessionID: id, Title: title, Fixed: fixed}}); err != nil || n != 1 {
+			t.Fatalf("edit %s: %d %v", action, n, err)
+		}
+	}
+	syncTitle := func(title string, ts int64) {
+		t.Helper()
+		if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{{SessionID: id, Title: title, UpdatedAtMS: ts}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("", "", false)
+	if err := db.Settings.SetTitleCaller(ctx, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "生成名"} {
+		if ok, err := db.Settings.UpdateLunaTitle(ctx, id, "test", 1000, name); err != nil || !ok {
+			t.Fatal("generate", err)
+		}
+	}
+	check("生成名", "luna", false)
+	edit("pin", "", true)
+	syncTitle("生成名", 1)
+	check("生成名", "luna", true)
+	edit("pin", "", false)
+	check("生成名", "synced", false)
+	edit("pin", "", true)
+	syncTitle("新同步名", 2)
+	check("生成名", "synced", true)
+	edit("manual", "手动名", true)
+	check("手动名", "manual", true)
+	edit("auto", "", false)
+	check("新同步名", "synced", false)
+	edit("import", "导入名", false)
+	check("导入名", "manual", false)
+}
+
+func TestLegacyPinnedTitleSources(t *testing.T) {
+	for _, tc := range []struct {
+		state  setting.TitleState
+		source string
+	}{
+		{setting.TitleState{Pinned: "生成", Generated: "生成", Synced: "新同步"}, "luna"},
+		{setting.TitleState{Pinned: "旧同步", Synced: "新同步"}, "synced"},
+		{setting.TitleState{Pinned: "手动", Manual: "手动"}, "manual"},
+	} {
+		title, mode, fixed := tc.state.Display()
+		if title != tc.state.Pinned || mode != tc.source || !fixed {
+			t.Fatalf("legacy pin: %q %q %t", title, mode, fixed)
+		}
 	}
 }
