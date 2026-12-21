@@ -1,5 +1,13 @@
 {
   "private_routes": {
+    "compaction": "上下文压缩",
+    "mode_standard": "标准摘要",
+    "mode_structured": "结构化摘要",
+    "mode_structured_recent": "结构化摘要与近期摘记",
+    "hint_standard": "沿用原有摘要方式。仅影响下一次压缩。",
+    "hint_structured": "区分用户要求、已完成的操作、待核实的结果和下一步。下次压缩生效。",
+    "hint_structured_recent": "在结构化摘要中补充近期工具执行情况。下次压缩生效。",
+    "mode_reset": "更换地址或上游模型后恢复标准摘要。更换地址也会使旧摘要失效。",
     "title": "私有路由",
     "enabled": "启用私有路由",
     "on": "已启用",

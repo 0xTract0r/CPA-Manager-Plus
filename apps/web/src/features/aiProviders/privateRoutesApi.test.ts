@@ -11,6 +11,16 @@ import {
 vi.mock('@/services/api/client', () => ({ apiClient: { get: vi.fn(), patch: vi.fn() } }));
 
 describe('private routes', () => {
+  it('keeps compression local to a supported route and strips it from copies', () => {
+    const old = { ...routeSettings(), id: 'legacy', alias: 'test-model' };
+    expect(routeSettings(old)).not.toHaveProperty('compaction_mode');
+    for (const compaction_mode of ['standard', 'structured', 'structured_recent'] as const) {
+      const route = { ...old, compaction_mode };
+      expect(routeSettings(route).compaction_mode).toBe(compaction_mode);
+      expect(routeSettings(route, true)).toEqual({ ...routeSettings(), disabled: true });
+    }
+  });
+
   it('limits endpoint syntax before sending the patch', () => {
     expect(isPublicBase('https://api.example.com:443/v1/chat-v2_3/test.1/~user/')).toBe(true);
     for (const invalid of [
@@ -80,13 +90,11 @@ describe('private routes', () => {
     mock.mockRejectedValueOnce({ status: 403 });
     await expect(loadPrivateRoutes()).rejects.toMatchObject({ status: 403 });
     expect(mock).toHaveBeenCalledTimes(1);
-    mock
-      .mockRejectedValueOnce({ status: 404 })
-      .mockResolvedValueOnce({
-        configured: true,
-        settings: routeSettings(),
-        base_url: 'https://host.example',
-      });
+    mock.mockRejectedValueOnce({ status: 404 }).mockResolvedValueOnce({
+      configured: true,
+      settings: routeSettings(),
+      base_url: 'https://host.example',
+    });
     const legacy = await loadPrivateRoutes();
     expect(legacy.legacyOnly).toBe(true);
     await expect(savePrivateRoute(legacy, { action: 'delete', id: 'legacy' })).rejects.toThrow(

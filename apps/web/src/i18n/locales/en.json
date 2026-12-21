@@ -1,5 +1,13 @@
 {
   "private_routes": {
+    "compaction": "Context compaction",
+    "mode_standard": "Standard summary",
+    "mode_structured": "Structured summary",
+    "mode_structured_recent": "Structured summary with recent notes",
+    "hint_standard": "Keep the original summary format at the next compaction.",
+    "hint_structured": "Separate requirements, completed actions, unverified results and next steps at the next compaction.",
+    "hint_structured_recent": "Add recent tool activity to the structured summary at the next compaction.",
+    "mode_reset": "Changing the URL or model restores standard summaries. Changing the URL also invalidates earlier summaries.",
     "title": "Private routes",
     "enabled": "Enable private route",
     "on": "Enabled",

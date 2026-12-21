@@ -6,6 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import {
+  compactionModes,
   isPublicBase,
   normalizeBase,
   type RouteChange,
@@ -50,6 +51,8 @@ export function PrivateRouteEditor({
     description: fields.description.trim(),
     provider_name: fields.provider_name.trim(),
   };
+  const targetChanged = newTarget || settings.upstream_model !== initial.upstream_model;
+  if (targetChanged) delete settings.compaction_mode;
   const aliasOK = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(settings.alias);
   const upstreamOK = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(settings.upstream_model);
   const aliasConflict =
@@ -112,6 +115,10 @@ export function PrivateRouteEditor({
         className={styles.form}
         data-testid="private-route-form"
         autoComplete="off"
+        onKeyDown={(event) => {
+          // Let an open select consume Escape without dismissing the draft.
+          if (event.key === 'Escape' && event.defaultPrevented) event.stopPropagation();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (!valid || disabled || !changed) return;
@@ -199,6 +206,32 @@ export function PrivateRouteEditor({
           </div>
         </div>
         {id === 'legacy' && <div className={styles.note}>{text('compat')}</div>}
+        {initial.compaction_mode && (
+          <div className={styles.vision}>
+            {settings.compaction_mode && (
+              <>
+                <label htmlFor="route-compaction">{text('compaction')}</label>
+                <Select
+                  id="route-compaction"
+                  ariaLabel={text('compaction')}
+                  value={settings.compaction_mode}
+                  options={compactionModes.map((value) => ({
+                    value,
+                    label: text('mode_' + value),
+                  }))}
+                  disabled={disabled}
+                  onChange={(value) => {
+                    const mode = compactionModes.find((item) => item === value);
+                    if (mode) setFields({ ...fields, compaction_mode: mode });
+                  }}
+                />
+              </>
+            )}
+            <div className={styles.note} role="status">
+              {text(targetChanged ? 'mode_reset' : 'hint_' + settings.compaction_mode)}
+            </div>
+          </div>
+        )}
         <Input
           label={text('description')}
           disabled={disabled}
