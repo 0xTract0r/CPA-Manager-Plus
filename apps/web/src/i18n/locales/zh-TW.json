@@ -34,7 +34,7 @@
     "edit": "編輯私有路由",
     "provider": "供應商名稱",
     "vision_hint": "僅列出閘道支援的 Codex 圖像辨識型號。",
-    "vision_unavailable": "目前型號暫時無法使用。可保留或改選，不會自動切換。",
+    "vision_unavailable": "目前型號暫時無法使用。原路由可保留，新增或複製時請改選型號或關閉圖片輸入。",
     "vision_off": "關閉圖片輸入",
     "required_key": "請輸入此位址的金鑰",
     "secret": "金鑰只能填寫在 API Key 中。",

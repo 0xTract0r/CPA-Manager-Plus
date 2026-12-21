@@ -34,7 +34,7 @@
     "edit": "Edit private route",
     "provider": "Provider name",
     "vision_hint": "Only Codex vision models supported by this gateway are listed.",
-    "vision_unavailable": "The selected model is unavailable. Keep it or choose another. No automatic fallback.",
+    "vision_unavailable": "This model is unavailable. Existing routes can keep it. For new routes or copies, select another model or turn off images.",
     "vision_off": "Image input off",
     "required_key": "Enter the key for this endpoint",
     "secret": "Enter credentials only in the API Key field.",
