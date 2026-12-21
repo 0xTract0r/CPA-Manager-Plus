@@ -22,6 +22,7 @@ export type RouteCatalog = {
   revision: string;
   key_public: string;
   routes: PrivateRoute[];
+  vision_models?: string[];
   legacyOnly?: boolean;
 };
 export type RouteChange =
@@ -64,6 +65,22 @@ export function isPublicBase(value: string) {
   } catch {
     return false;
   }
+}
+
+// Older gateways did not advertise a catalog. An explicit empty list must stay empty.
+export function visionChoices(advertised?: string[]) {
+  if (advertised === undefined) return ['gpt-6.2-sol', 'gpt-6.1-sol'];
+  if (!Array.isArray(advertised)) return [];
+  return [
+    ...new Set(
+      advertised.filter(
+        (id) =>
+          typeof id === 'string' &&
+          /^gpt-[a-z0-9.-]{1,64}$/.test(id) &&
+          !id.startsWith('gpt-image-')
+      )
+    ),
+  ];
 }
 
 function verifyCatalog(data: RouteCatalog) {

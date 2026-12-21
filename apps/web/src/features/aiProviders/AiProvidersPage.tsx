@@ -1280,10 +1280,6 @@ export function AiProvidersPage() {
       <div className={styles.content}>
         {error && <div className="error-box">{error}</div>}
 
-        {!__DEMO_SITE__ && isCurrentLayer && (
-          <PrivateRoutes disabled={actionsDisabled} refresh={routesRefresh} />
-        )}
-
         <div>
           <ProviderToolbar
             kind={kindFilter}
@@ -1370,6 +1366,10 @@ export function AiProvidersPage() {
             )}
           </Card>
         </div>
+
+        {!__DEMO_SITE__ && isCurrentLayer && (
+          <PrivateRoutes disabled={actionsDisabled} refresh={routesRefresh} />
+        )}
       </div>
 
       <ProviderDetailDrawer

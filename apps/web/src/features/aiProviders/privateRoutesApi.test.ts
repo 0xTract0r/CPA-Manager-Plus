@@ -6,11 +6,19 @@ import {
   loadPrivateRoutes,
   routeSettings,
   savePrivateRoute,
+  visionChoices,
 } from './privateRoutesApi';
 
 vi.mock('@/services/api/client', () => ({ apiClient: { get: vi.fn(), patch: vi.fn() } }));
 
 describe('private routes', () => {
+  it('uses the advertised vision list and only falls back for legacy responses', () => {
+    expect(visionChoices()).toEqual(['gpt-6.2-sol', 'gpt-6.1-sol']);
+    expect(visionChoices([])).toEqual([]);
+    expect(
+      visionChoices(['gpt-6-luna', 'gpt-6-luna', 'gpt-image-2', 'unknown', 'p/gpt-6-sol'])
+    ).toEqual(['gpt-6-luna']);
+  });
   it('keeps compression local to a supported route and strips it from copies', () => {
     const old = { ...routeSettings(), id: 'legacy', alias: 'test-model' };
     expect(routeSettings(old)).not.toHaveProperty('compaction_mode');
