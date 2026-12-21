@@ -80,6 +80,7 @@ export function TitleLine({
 export function TitleEditor({ row, save, close }: Props & { row: MonitoringEventRow }) {
   const { t } = useTranslation();
   const current = row.conversationTitle || '';
+  const claude = row.sessionId?.startsWith('claude:');
   const [manual, setManual] = useState(row.conversationMode === 'manual' || !current);
   const [fixed, setFixed] = useState(!!row.conversationFixed);
   const [title, setTitle] = useState(current);
@@ -150,9 +151,9 @@ export function TitleEditor({ row, save, close }: Props & { row: MonitoringEvent
         ) : (
           <>
             {row.conversationMode !== 'manual' && (
-              <div className={styles.current}>{current || t('monitoring.conversation_pending')}</div>
+              <div className={styles.current}>{current || t(claude ? 'monitoring.claude_title_pending' : 'monitoring.conversation_pending')}</div>
             )}
-            <small>{t('monitoring.name_auto_hint')}</small>
+            <small>{t(claude ? 'monitoring.claude_title_hint' : 'monitoring.name_auto_hint')}</small>
           </>
         )}
         {(manual || (!!current && row.conversationMode !== 'manual')) && (

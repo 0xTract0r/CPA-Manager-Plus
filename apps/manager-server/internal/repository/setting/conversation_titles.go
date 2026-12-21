@@ -10,7 +10,7 @@ import (
 
 const ConversationTitlePrefix = "conversation-title:"
 
-var codexSessionID = regexp.MustCompile(`^codex:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+var threadID = regexp.MustCompile(`^(codex|claude):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type ConversationTitle struct {
 	SessionID   string `json:"session_id"`
@@ -24,7 +24,7 @@ func (r *repository) SaveConversationTitles(ctx context.Context, items []Convers
 	}
 	for i := range items {
 		items[i].Title = strings.TrimSpace(items[i].Title)
-		if !codexSessionID.MatchString(items[i].SessionID) || items[i].Title == "" || !utf8.ValidString(items[i].Title) || len(items[i].Title) > 2048 || items[i].UpdatedAtMS <= 0 {
+		if (!strings.HasPrefix(items[i].SessionID, "codex:") || !ValidThread(items[i].SessionID)) || items[i].Title == "" || !utf8.ValidString(items[i].Title) || len(items[i].Title) > 2048 || items[i].UpdatedAtMS <= 0 {
 			return errors.New("invalid Codex session ID, title or update time")
 		}
 	}

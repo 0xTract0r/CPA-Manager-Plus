@@ -20,12 +20,17 @@ func (h *Handler) ConversationTitles(w http.ResponseWriter, r *http.Request) {
 	db := h.App.Store.Settings
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
-		caller, err := db.TitleCaller(ctx)
+		caller, err := db.TitleCaller(ctx, setting.CodexTitles)
 		if err != nil {
 			response.Error(w, 500, errors.New("cannot read title settings"))
 			return
 		}
-		response.JSON(w, 200, map[string]bool{"luna_enabled": caller != ""})
+		claude, err := db.TitleCaller(ctx, setting.ClaudeTitles)
+		if err != nil {
+			response.Error(w, 500, errors.New("cannot read title settings"))
+			return
+		}
+		response.JSON(w, 200, map[string]bool{"luna_enabled": caller != "", "claude_luna_enabled": claude != ""})
 		return
 	}
 	if r.Method != http.MethodPut && r.Method != http.MethodPost {
@@ -63,7 +68,11 @@ func (h *Handler) ConversationTitles(w http.ResponseWriter, r *http.Request) {
 	if !decode(&edit) {
 		return
 	}
-	if edit.Mode == "luna" {
+	if edit.Mode == "luna" || edit.Mode == "claude-luna" {
+		policy, field := setting.CodexTitles, "luna_enabled"
+		if edit.Mode == "claude-luna" {
+			policy, field = setting.ClaudeTitles, "claude_luna_enabled"
+		}
 		if edit.Caller == nil || len(edit.Items) != 0 {
 			response.Error(w, 400, errors.New("missing caller selection"))
 			return
@@ -73,11 +82,11 @@ func (h *Handler) ConversationTitles(w http.ResponseWriter, r *http.Request) {
 			response.Error(w, 400, errors.New("invalid caller selection"))
 			return
 		}
-		if db.SetTitleCaller(ctx, hex.EncodeToString(raw)) != nil {
+		if db.SetTitleCaller(ctx, policy, hex.EncodeToString(raw)) != nil {
 			response.Error(w, 500, errors.New("cannot save title settings"))
 			return
 		}
-		response.JSON(w, 200, map[string]bool{"luna_enabled": len(raw) > 0})
+		response.JSON(w, 200, map[string]bool{field: len(raw) > 0})
 		return
 	}
 	n, err := db.EditTitles(ctx, edit.Mode, edit.Items)

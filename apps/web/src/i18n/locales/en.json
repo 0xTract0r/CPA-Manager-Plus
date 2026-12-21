@@ -3039,6 +3039,8 @@
     "name_import_help": "Run this command with Node.js 22 on your Codex computer, then select titles.json. Keep this file private.",
     "name_import_scope": "Only loaded Codex conversations matching the filters are sent. Imports replace unpinned titles and mark them manual.",
     "conversation": "Conversation",
+    "claude_title_pending": "Untitled",
+    "claude_title_hint": "When enabled, Luna names active chats from a short, redacted excerpt of the latest user message, at most once every 30 minutes.",
     "conversation_pending": "Title not synced",
     "conversation_no_session_hint": "Titles are matched automatically by session ID. This request has no session ID, so its title cannot be matched.",
     "conversation_pending_hint": "Session identified; waiting for the local title sync.",

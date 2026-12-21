@@ -20,8 +20,8 @@ const usageCatchUpStatusKey = "usage_catchup_status_v1"
 
 type Repository interface {
 	EditTitles(context.Context, string, []TitleEdit) (int, error)
-	TitleCaller(context.Context) (string, error)
-	SetTitleCaller(context.Context, string) error
+	TitleCaller(context.Context, TitlePolicy) (string, error)
+	SetTitleCaller(context.Context, TitlePolicy, string) error
 	LunaDue(context.Context, string, string, int64) (bool, error)
 	UpdateLunaTitle(context.Context, string, string, int64, string) (bool, error)
 	SearchConversationIDs(context.Context, string) ([]string, error)

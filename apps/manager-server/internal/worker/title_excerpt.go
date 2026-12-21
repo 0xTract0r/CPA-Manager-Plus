@@ -17,6 +17,7 @@ var (
 func userExcerpt(raw io.Reader, session string) string {
 	// 仅解析同一会话的第一个请求对象。上游请求和模型输出不进入后续处理。
 	body := bufio.NewReaderSize(raw, 64<<10)
+	claude := strings.HasPrefix(session, "claude:")
 	match := false
 	for total := 0; ; {
 		part, err := body.ReadSlice('\n')
@@ -29,6 +30,16 @@ func userExcerpt(raw io.Reader, session string) string {
 			break
 		}
 		k, v, ok := strings.Cut(line, ":")
+		if claude {
+			if !ok || !strings.EqualFold(k, "x-claude-code-session-id") {
+				continue
+			}
+			if match || "claude:"+strings.ToLower(strings.TrimSpace(v)) != session {
+				return ""
+			}
+			match = true
+			continue
+		}
 		if !ok || (!strings.EqualFold(k, "session_id") && !strings.EqualFold(k, "session-id")) {
 			continue
 		}
@@ -39,6 +50,9 @@ func userExcerpt(raw io.Reader, session string) string {
 	}
 	if !match {
 		return ""
+	}
+	if claude {
+		return sanitizeExcerpt(claudeUserText(body))
 	}
 	var data struct {
 		Input json.RawMessage `json:"input"`
@@ -79,6 +93,10 @@ func userExcerpt(raw io.Reader, session string) string {
 	if _, request, ok := strings.Cut(text, "## My request"); ok {
 		text = strings.TrimLeft(strings.TrimPrefix(request, " for Codex"), ": \n\t")
 	}
+	return sanitizeExcerpt(text)
+}
+
+func sanitizeExcerpt(text string) string {
 	if text == "" || sensitiveLine.MatchString(text) || strings.ContainsAny(text, "<>{}") {
 		return ""
 	}
@@ -87,4 +105,52 @@ func userExcerpt(raw io.Reader, session string) string {
 		return ""
 	}
 	return string([]rune(clean)[:min(160, utf8.RuneCountInString(clean))])
+}
+
+// Claude Code 把工具结果也放在 user 角色下。只跳过纯工具回合，
+// 遇到真实用户回合后即停止，不能因图片、指令或敏感内容回退到旧消息。
+func claudeUserText(body io.Reader) string {
+	var data struct {
+		Messages []struct {
+			Role    string
+			Content json.RawMessage
+		}
+	}
+	if json.NewDecoder(body).Decode(&data) != nil {
+		return ""
+	}
+	for i := len(data.Messages) - 1; i >= 0; i-- {
+		m := data.Messages[i]
+		if m.Role != "user" {
+			continue
+		}
+		var text string
+		if json.Unmarshal(m.Content, &text) == nil {
+			return strings.TrimSpace(text)
+		}
+		var parts []struct{ Type, Text string }
+		if json.Unmarshal(m.Content, &parts) != nil || len(parts) == 0 {
+			return ""
+		}
+		hasTool := false
+		for j := len(parts) - 1; j >= 0; j-- {
+			part := parts[j]
+			if part.Type == "tool_result" {
+				hasTool = true
+				continue
+			}
+			if part.Type != "text" {
+				return ""
+			}
+			t := strings.TrimSpace(part.Text)
+			if strings.HasPrefix(t, "<system-reminder>") && strings.HasSuffix(t, "</system-reminder>") {
+				continue
+			}
+			return t
+		}
+		if !hasTool {
+			return ""
+		}
+	}
+	return ""
 }
