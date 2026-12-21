@@ -79,6 +79,30 @@ func TestTitleSearchAndWeightedCacheAcrossPages(t *testing.T) {
 	if len(res.Events.Items) != 1 || res.Summary.TotalCalls != 3 || res.Summary.CacheHitTokens != 76820 || res.Summary.CacheInputTokens != 95929+77460+120 || res.Summary.InputTokens != 122+77460+100 {
 		t.Fatalf("summary across pages: %+v", res.Summary)
 	}
+	// 两个会话改为同名后，点击仍按 ID 精确查询，汇总与分页使用同一范围。
+	if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{
+		{SessionID: b, Title: "混合 Case A", UpdatedAtMS: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req.Filters.SessionID = b
+	if res = run(); res.Summary.TotalCalls != 1 || len(res.Events.Items) != 1 || res.Events.Items[0].SessionID != b {
+		t.Fatal("nested session should be isolated")
+	}
+	req.Filters.SessionID = a
+	if res = run(); res.Summary.TotalCalls != 2 || len(res.Events.Items) != 1 || res.Events.Items[0].SessionID != a {
+		t.Fatal("session filter must apply before pagination")
+	}
+	req.Filters.SessionID = "no-match"
+	if res = run(); res.Summary.TotalCalls != 0 || len(res.Events.Items) != 0 {
+		t.Fatal("missing session matched malformed rows")
+	}
+	req.Filters.SessionID = ""
+	if err := db.Settings.SaveConversationTitles(ctx, []setting.ConversationTitle{
+		{SessionID: b, Title: "混合 Case B", UpdatedAtMS: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	limit := 0.1
 	req.Filters.MaxCacheHitRate = &limit
 	res = run()

@@ -19,6 +19,11 @@ const usageCatchUpCursorKey = "usage_catchup_cursor_v1"
 const usageCatchUpStatusKey = "usage_catchup_status_v1"
 
 type Repository interface {
+	EditTitles(context.Context, string, []TitleEdit) (int, error)
+	TitleCaller(context.Context) (string, error)
+	SetTitleCaller(context.Context, string) error
+	LunaDue(context.Context, string, string, int64) (bool, error)
+	UpdateLunaTitle(context.Context, string, string, int64, string) (bool, error)
 	SearchConversationIDs(context.Context, string) ([]string, error)
 	SaveConversationTitles(context.Context, []ConversationTitle) error
 	SaveManagerConfig(ctx context.Context, cfg model.ManagerConfig) error

@@ -643,6 +643,7 @@ export interface MonitoringAnalyticsFilters {
   unresolved_models?: string[];
   resolved_models?: string[];
   request_ids?: string[];
+  session_id?: string;
   models?: string[];
   providers?: string[];
   accounts?: string[];
@@ -1230,6 +1231,8 @@ export interface MonitoringAnalyticsRecentFailure {
 export interface MonitoringAnalyticsEventRow {
   session_id?: string;
   conversation_title?: string;
+  conversation_mode?: string;
+  conversation_fixed?: boolean;
   telemetry?: RequestTelemetry;
   request_id?: string;
   event_hash: string;
@@ -2204,7 +2207,21 @@ export const dashboardApi = {
   },
 };
 
+export type TitleUpdate = {
+  mode: 'auto' | 'manual' | 'pin' | 'import';
+  items: { session_id: string; title: string; fixed?: boolean }[];
+};
+
 export const monitoringAnalyticsApi = {
+  updateTitles: async (base: string, managementKey: string | undefined, payload: TitleUpdate) => {
+    if ((__DEMO_SITE__ && isDemoMode()) || !base) throw Error('Unavailable');
+    const { data } = await axios.post<{ updated: number }>(
+      buildUrl(base, '/usage-service/conversation-titles'), payload,
+      { timeout: USAGE_SERVICE_TIMEOUT_MS, headers: authHeaders(managementKey) }
+    );
+    if (!Number.isInteger(data.updated)) throw Error('Invalid title response');
+    return data.updated;
+  },
   getHeaderSnapshots: async (
     base: string,
     managementKey: string | undefined,

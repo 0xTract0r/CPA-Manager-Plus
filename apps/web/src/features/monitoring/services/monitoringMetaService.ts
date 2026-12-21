@@ -1,13 +1,14 @@
+import i18n from '@/i18n';
 import { authFilesApi } from '@/services/api/authFiles';
 import { apiClient } from '@/services/api/client';
 import type { Config } from '@/types/config';
 import { extractArrayPayload } from '../model/base';
 import { normalizeOpenAIChannel } from '../model/authMeta';
-import type { MonitoringChannelMeta, MonitoringMetaPayload } from '../model/types';
+import type { MonitoringChannelMeta } from '../model/types';
 
 export const loadMonitoringMetaPayload = async (
   config: Config | null | undefined
-): Promise<MonitoringMetaPayload> => {
+) => {
   const [authResult, channelResult] = await Promise.allSettled([
     authFilesApi.list(),
     apiClient.get('/openai-compatibility'),
@@ -40,12 +41,22 @@ export const loadMonitoringMetaPayload = async (
       .filter(Boolean) as MonitoringChannelMeta[];
   }
 
-  const error = [authResult, channelResult]
-    .filter((result) => result.status === 'rejected')
-    .map((result) => (result.status === 'rejected' ? result.reason : null))
-    .filter(Boolean)
-    .map((err) => (err instanceof Error ? err.message : String(err)))
-    .join('；');
+  const message = (result: PromiseSettledResult<unknown>, label: string) => {
+    if (result.status === 'fulfilled') return '';
+    const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    const detail = /timeout of \d+ms exceeded/i.test(reason)
+      ? i18n.t('monitoring.codex_inspection_timeout')
+      : reason;
+    return `${label} · ${detail}`;
+  };
+  const error = [
+    message(authResult, i18n.t('monitoring.data_tab_accounts')),
+    message(channelResult, i18n.t('monitoring.channel_table_title')),
+  ].filter(Boolean).join('；');
 
-  return { authFiles, channels, error };
+  return {
+    authFiles, channels, error,
+    authFailed: authResult.status === 'rejected',
+    channelsFailed: channelResult.status === 'rejected',
+  };
 };

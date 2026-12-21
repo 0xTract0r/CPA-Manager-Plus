@@ -422,6 +422,7 @@ export const buildAnalyticsFilters = (
         ? [scopeFilters.authIndex]
         : ['__no_matching_auth_index__'];
   }
+  if (scopeFilters.sessionId) filters.session_id = scopeFilters.sessionId;
   if (scopeFilters.requestId) filters.request_ids = [scopeFilters.requestId];
   if (scopeFilters.resolvedModel) filters.resolved_models = [scopeFilters.resolvedModel];
   if (scopeFilters.unresolvedModel) filters.unresolved_models = [scopeFilters.unresolvedModel];
@@ -984,6 +985,8 @@ export const buildUsageDetailsFromAnalyticsEvents = (
     request_id: readString(item.request_id) || undefined,
     session_id: readString(item.session_id) || undefined,
     conversation_title: readString(item.conversation_title) || undefined,
+    conversation_mode: item.conversation_mode,
+    conversation_fixed: item.conversation_fixed,
     __modelName: item.model,
     __resolvedModel: readString(item.resolved_model),
     __endpoint: item.endpoint || `${item.method} ${item.path}`.trim(),

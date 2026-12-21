@@ -1,3 +1,5 @@
+import { TitleLine, TitleActions } from './ConversationTitle';
+import type { TitleUpdate } from '@/services/api/usageService';
 import { RequestTracePanel } from '@/features/performance/RequestTracePanel';
 import {
   useCallback,
@@ -77,6 +79,8 @@ type PaginationState<T> = {
 type RealtimeEventsPanelProps = {
   maskedKeyLabel?: (hash: string) => string;
   embedded?: boolean;
+  onSaveTitles?: (edit: TitleUpdate) => Promise<number>;
+  onSelectConversation?: (id: string, title: string) => void;
   rows: RealtimeLogRow[];
   pagination: PaginationState<RealtimeLogRow>;
   pageSize: number;
@@ -1242,6 +1246,7 @@ function RealtimeTooltipBubble({
 }
 
 type RealtimeSourceNameCellProps = {
+  onSelect?: () => void;
   text: string;
   tooltipId: string;
   className?: string;
@@ -1263,6 +1268,7 @@ function RealtimeSourceNameCell({
   testId,
   ariaLabel,
   tooltipLines,
+  onSelect,
 }: RealtimeSourceNameCellProps) {
   const {
     triggerRef,
@@ -1301,6 +1307,8 @@ function RealtimeSourceNameCell({
     <span
       ref={triggerRef}
       className={[styles.realtimeSourcePrimary, className].filter(Boolean).join(' ')}
+      role={onSelect ? 'button' : undefined}
+      onClick={onSelect}
       aria-label={ariaLabel || text}
       data-testid={testId}
       title=""
@@ -1312,7 +1320,12 @@ function RealtimeSourceNameCell({
       onMouseLeave={requestHide}
       onFocus={showImmediately}
       onBlur={handleBlur}
-      onKeyDown={handleKeyDown}
+      onKeyDown={(event) => {
+        if (onSelect && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          onSelect();
+        } else handleKeyDown(event);
+      }}
     >
       <span>{text}</span>
       {!isBrowser ? bubble : null}
@@ -1970,7 +1983,13 @@ export function RealtimeEventsPanel({
   onPageChange,
   onPageSizeChange,
   onLoadMoreEvents,
+  onSelectConversation,
+  onSaveTitles,
 }: RealtimeEventsPanelProps) {
+  const [editor, setEditor] = useState<MonitoringEventRow | null>(null);
+  const closeEditor = useCallback(() => setEditor(null), []);
+  const canEditTitles = accountDisplayMode === 'full' && onSaveTitles;
+
   const tooltipIdPrefix = useId();
   const compactLayout =
     typeof window !== 'undefined' &&
@@ -2045,7 +2064,7 @@ export function RealtimeEventsPanel({
   const showConversationTitles =
     compactLayout &&
     accountDisplayMode === 'full' &&
-    displayedRows.some((row) => Boolean(row.conversationTitle?.trim()));
+    rows.some((row) => Boolean(row.conversationTitle?.trim()));
   const actions = (
     <RealtimeEventsPanelActions
       rowCount={rows.length}
@@ -2080,7 +2099,10 @@ export function RealtimeEventsPanel({
           embedded 模式下 MonitoringCenterPage 在页面级 masthead 渲染 RealtimeEventsPanelActions；
           非 embedded 模式(下方 MonitoringPanel)通过 `extra={actions}` 渲染同一份工具条。
           content 内不再单独放工具条，避免与 masthead 重复。 */}
-      {compactLayout ? <div className={styles.realtimeScrollHint}>{t('monitoring.realtime_scroll_hint')}</div> : null}
+      {compactLayout && (canEditTitles ? (
+        <TitleActions rows={rows} save={canEditTitles} hint={t('monitoring.name_hint')}
+          editor={editor} onClose={closeEditor} />
+      ) : <div className={styles.realtimeScrollHint}>{t('monitoring.realtime_scroll_hint')}</div>)}
       <div
         className={`${styles.tableWrapper} ${compactLayout ? styles.realtimeCompactScroll : ''}`}
         role={compactLayout ? 'region' : undefined}
@@ -2189,7 +2211,14 @@ export function RealtimeEventsPanel({
           </thead>
           <tbody>
             {displayedRows.map((row) => {
-              const sourceDisplay = buildRealtimeSourceDisplay(row, t, accountDisplayMode);
+              const source = buildRealtimeSourceDisplay(row, t, accountDisplayMode);
+              // 脱敏时只显示安全邮箱。渠道名可能和提供方同名，不能再占掉邮箱的空间。
+              const maskedEmail = compactLayout && accountDisplayMode === 'masked'
+                ? maskAccountEmail(readEmailLike(row.account))
+                : '';
+              const sourceDisplay = maskedEmail
+                ? { ...source, primary: maskedEmail, accountEmailMasked: maskedEmail, meta: '' }
+                : source;
               // 提供方已作为来源主名称兜底时，不在模型下重复展示。
               const provider = compactLayout ? formatReadableText(row.provider) : '';
               const modelProvider = provider && provider !== sourceDisplay.primary ? provider : undefined;
@@ -2238,7 +2267,21 @@ export function RealtimeEventsPanel({
               const latencyToneClass = getRealtimeDurationToneClass(row.latencyMs);
               const cacheHitRate = computeCacheHitRate(row);
               const cacheHitRateToneClass = getRealtimeCacheHitRateToneClass(cacheHitRate);
-              const conversationMeta = accountDisplayMode === 'masked' && (row.conversationTitle || row.sessionId) ? (
+              const text = row.conversationTitle || t('monitoring.conversation_pending');
+              const conversationMeta = compactLayout && canEditTitles && row.sessionId &&
+                /^codex:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.sessionId) ? (
+                <TitleLine row={row} edit={() => setEditor(row)}>
+                  <RealtimeSourceNameCell
+                    text={text}
+                    className={styles.realtimeConversationName}
+                    tooltipId={`${tooltipIdPrefix}-conversation-tooltip-${row.id}`}
+                    tooltipLines={[text]}
+                    ariaLabel={text + ' · ' + t('monitoring.name_filter')}
+                    onSelect={() => { if (row.sessionId) onSelectConversation?.(row.sessionId, text); }}
+                    testId="realtime-conversation-title"
+                  />
+                </TitleLine>
+              ) : (accountDisplayMode === 'masked' && (row.conversationTitle || row.sessionId) ? (
                 <span className={styles.realtimeConversationName} data-testid="realtime-conversation-title">
                   {`${t('monitoring.conversation')}: ******`}
                 </span>
@@ -2254,7 +2297,7 @@ export function RealtimeEventsPanel({
                 <small title={t('monitoring.conversation_pending_hint')}>
                   {t('monitoring.conversation_pending')}
                 </small>
-              ) : null;
+              ) : null);
               const compactKeyText = `${t('monitoring.realtime_api_key_label')}: ${apiKeyDisplay?.compactDisplay || '—'}`;
               const sourceCell = compactLayout ? (
                 <td data-testid="realtime-caller-cell">

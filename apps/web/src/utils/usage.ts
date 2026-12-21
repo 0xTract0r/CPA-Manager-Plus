@@ -114,6 +114,8 @@ export interface UsageResponseHeaderMetadata {
 export interface UsageDetail {
   session_id?: string;
   conversation_title?: string;
+  conversation_mode?: string;
+  conversation_fixed?: boolean;
   telemetry?: RequestTelemetry;
   timestamp: string;
   source: string;

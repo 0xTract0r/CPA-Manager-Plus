@@ -50,20 +50,16 @@ func (r *repository) SearchConversationIDs(ctx context.Context, query string) ([
 	if query == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, "select key, value from settings where key glob ?", ConversationTitlePrefix+"*")
+	states, err := ReadTitles(ctx, r.db, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var ids []string
-	for rows.Next() {
-		var key, title string
-		if err := rows.Scan(&key, &title); err != nil {
-			return nil, err
-		}
+	for id, s := range states {
+		title, _, _ := s.Display()
 		if strings.Contains(strings.ToLower(title), query) {
-			ids = append(ids, strings.TrimPrefix(key, ConversationTitlePrefix))
+			ids = append(ids, id)
 		}
 	}
-	return ids, rows.Err()
+	return ids, nil
 }

@@ -634,6 +634,26 @@ describe('RealtimeEventsPanel', () => {
     }
   });
 
+  it('keeps a masked email on its own line when the channel is also the provider', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const row = baseRow({
+        channel: 'compute-cheap', provider: 'compute-cheap',
+        account: 'monitor@example.com', accountMasked: 'mo***@example.com',
+        accountNote: 'private-note', conversationTitle: 'private-title', apiKeyLabel: 'private-key',
+      });
+      const html = renderPanel(row, { accountDisplayMode: 'masked' });
+      const cells = html.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+      expect(cells[1]).toContain('>mo***@example.com</span>');
+      expect(cells[1]).not.toMatch(/compute-cheap|>·<|monitor@example\.com|private-(note|title|key)/);
+      expect(cells[1]).toContain('API Key: ******');
+      expect(cells[1]).toContain('Conversation: ******');
+      expect(cells[2]).toMatch(/data-testid="realtime-provider"[^>]*>compute-cheap<\/small>/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shortens generated key hashes in compact rows while keeping full details and named keys', () => {
     vi.stubGlobal('window', {
       location: { hostname: '127.0.0.1', search: '?density_preview=compact' },

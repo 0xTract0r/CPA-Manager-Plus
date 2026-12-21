@@ -1,3 +1,4 @@
+import type { TitleUpdate } from '@/services/api/usageService';
 import {
   useCallback,
   useDeferredValue,
@@ -10,6 +11,7 @@ import {
 import { useLocation } from 'react-router-dom';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import { useMonitoringLookup } from './hooks/useMonitoringLookup';
 import { useTimezone } from '@/hooks/useTimezone';
 import {
   buildRealtimeMonitorRows,
@@ -399,9 +401,15 @@ export function MonitoringCenterPage() {
     syncCoreHistory,
   } = useUsageData({ loadUsageEvents: false });
 
+  const [selectedSession, setSelectedSession] = useState<{ id: string; title: string } | null>(null);
+  const selectConversation = useCallback((id: string, title: string) => {
+    setRealtimePage(1);
+    setSelectedSession({ id, title });
+  }, []);
   const monitoringScopeFilters = useMemo(
     () => ({
       ...preciseDrilldown,
+      sessionId: selectedSession?.id,
       account: selectedAccount,
       provider: selectedProvider,
       authFile: drilldownAuthFile || undefined,
@@ -420,6 +428,7 @@ export function MonitoringCenterPage() {
     }),
     [
       preciseDrilldown,
+      selectedSession,
       drilldownAuthFile,
       drilldownCacheStatus,
       drilldownMinLatencyMs,
@@ -457,6 +466,7 @@ export function MonitoringCenterPage() {
     overviewDataStale: monitoringOverviewDataStale,
     hasPresentationSnapshot: hasMonitoringPresentationSnapshot,
     refreshMeta,
+    refreshTitles,
     loadMoreEvents,
   } = useMonitoringData({
     config,
@@ -469,22 +479,27 @@ export function MonitoringCenterPage() {
     scopeFilters: monitoringScopeFilters,
   });
 
-  const loadHeaderSnapshots = useCallback(async () => {
-    if (!requestMonitoringAvailability.serviceBase) {
-      setHeaderSnapshots([]);
-      return;
+  const saveTitles = useCallback(async (payload: TitleUpdate) => {
+    const base = requestMonitoringAvailability.serviceBase;
+    if (!base) throw Error('Unavailable');
+    const updated = await monitoringAnalyticsApi.updateTitles(base, managementKey, payload);
+    if (updated) {
+      refreshTitles();
+      const item = payload.items.find((entry) => entry.session_id === selectedSession?.id);
+      if (item) setSelectedSession((last) => last?.id === item.session_id
+        ? { ...last, title: item.title || t('monitoring.conversation') } : last);
     }
-    try {
-      const response = await monitoringAnalyticsApi.getHeaderSnapshots(
-        requestMonitoringAvailability.serviceBase,
-        managementKey,
-        { days: 30, limit: 1000 }
-      );
-      setHeaderSnapshots(response.items ?? []);
-    } catch {
-      setHeaderSnapshots((current) => current);
-    }
+    return updated;
+  }, [managementKey, refreshTitles, requestMonitoringAvailability.serviceBase, selectedSession?.id, t]);
+
+  const fetchHeaders = useCallback(async () => {
+    if (!requestMonitoringAvailability.serviceBase) return [];
+    const response = await monitoringAnalyticsApi.getHeaderSnapshots(
+      requestMonitoringAvailability.serviceBase, managementKey, { days: 30, limit: 1000 }
+    );
+    return response.items ?? [];
   }, [managementKey, requestMonitoringAvailability.serviceBase]);
+  const loadHeaderSnapshots = useMonitoringLookup(fetchHeaders, setHeaderSnapshots, isCurrentLayer);
 
   // options.forceOverview 默认 true：所有用户主动触发的刷新(顶部刷新、手动刷新按钮、
   // 导入/导出/同步后回刷)都强制立即重拉概览聚合。只有下方 useInterval 的同窗后台自动
@@ -494,7 +509,7 @@ export function MonitoringCenterPage() {
       await Promise.all([
         loadApiKeyAliases(),
         refreshMeta(false, { forceOverview: options?.forceOverview ?? true }),
-        loadHeaderSnapshots(),
+        loadHeaderSnapshots(options?.forceOverview ?? true).catch(() => {}),
       ]);
     },
     [loadApiKeyAliases, loadHeaderSnapshots, refreshMeta]
@@ -533,11 +548,6 @@ export function MonitoringCenterPage() {
       ? Number(autoRefreshMs)
       : null
   );
-
-  useEffect(() => {
-    if (!isCurrentLayer || !requestMonitoringAvailability.serviceBase) return;
-    void loadHeaderSnapshots();
-  }, [isCurrentLayer, loadHeaderSnapshots, requestMonitoringAvailability.serviceBase]);
 
   const monitoringUnavailable =
     !requestMonitoringAvailability.checking && !requestMonitoringAvailability.available;
@@ -903,6 +913,7 @@ export function MonitoringCenterPage() {
     Boolean(drilldownMinLatencyMs) ||
     Boolean(drilldownCacheStatus);
   const hasScopeFilter =
+    Boolean(selectedSession) ||
     selectedAccount !== 'all' ||
     selectedProvider !== 'all' ||
     selectedModel !== 'all' ||
@@ -1019,6 +1030,7 @@ export function MonitoringCenterPage() {
   }, []);
 
   const clearFilters = useCallback(() => {
+    setSelectedSession(null);
     setRealtimeLowCacheHitRateOnly(false);
     setRealtimePage(1);
     focusSnapshotRef.current = null;
@@ -1724,6 +1736,14 @@ export function MonitoringCenterPage() {
       <MonitoringFiltersPanel
         masked={maskAccountEmails}
         hasDrilldown={hasDrilldown}
+        conversation={selectedSession ? {
+          title: filteredRows.find((row) => row.sessionId === selectedSession.id)?.conversationTitle ||
+            selectedSession.title,
+          onClear: () => {
+            setSelectedSession(null);
+            setRealtimePage(1);
+          },
+        } : undefined}
         timeRange={timeRange}
         customRangeCompactLabel={customRangeCompactLabel}
         autoRefreshMs={autoRefreshMs}
@@ -1842,6 +1862,8 @@ export function MonitoringCenterPage() {
 
           return (
             <RealtimeEventsPanel
+              onSelectConversation={selectConversation}
+              onSaveTitles={saveTitles}
               maskedKeyLabel={maskedKeyLabel}
               embedded
               rows={realtimeLogRows}

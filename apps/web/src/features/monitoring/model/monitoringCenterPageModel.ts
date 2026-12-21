@@ -711,10 +711,13 @@ export const buildTokenSummary = (summary: MonitoringSummary, locale: string, t:
     value: formatCompactNumber(count),
     valueTitle: formatFullNumber(count, locale),
   });
-  // 仅当输入、输出能与总量核对时展示构成，条宽使用原始占比，避免四舍五入丢失小项。
-  const canSplit = summary.totalTokens > 0 && inputSideTokens + summary.outputTokens === summary.totalTokens;
+  // 构成按含缓存输入和输出计算。允许不影响显示精度的微小差异，保留上报总量。
+  const mixTotal = inputSideTokens + summary.outputTokens;
+  const canSplit = summary.totalTokens > 0 && mixTotal > 0 &&
+    inputSideTokens >= 0 && summary.outputTokens >= 0 &&
+    formatPercent(mixTotal / summary.totalTokens) === formatPercent(1);
   const share = (count: number) => {
-    const fraction = canSplit ? count / summary.totalTokens : undefined;
+    const fraction = canSplit ? count / mixTotal : undefined;
     return { fraction, share: fraction === undefined ? null : formatPercent(fraction) };
   };
 

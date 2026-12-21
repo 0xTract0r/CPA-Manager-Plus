@@ -57,6 +57,7 @@ type AnalyticsFilter struct {
 	UnresolvedModels []string
 	ResolvedModels   []string
 	RequestIDs       []string
+	SessionID        string
 	FromMS           int64
 	ToMS             int64
 	SearchQuery      string
@@ -358,6 +359,8 @@ type TaskBucket struct {
 
 type EventPageItem struct {
 	SessionID              string
+	ConversationMode       string
+	ConversationFixed      bool
 	ConversationTitle      string
 	Telemetry              *usage.Telemetry
 	ID                     int64
@@ -2118,37 +2121,21 @@ limit ?`, args...)
 	if err := rows.Close(); err != nil {
 		return EventsPage{}, err
 	}
-	keys := make([]any, 0, len(items))
+	ids := make([]string, 0, len(items))
 	seen := map[string]bool{}
 	for _, item := range items {
 		if item.SessionID != "" && !seen[item.SessionID] {
-			keys = append(keys, setting.ConversationTitlePrefix+item.SessionID)
+			ids = append(ids, item.SessionID)
 			seen[item.SessionID] = true
 		}
 	}
-	if len(keys) > 0 {
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",")
-		titleRows, err := r.db.QueryContext(ctx, "select key, value from settings where key in ("+placeholders+")", keys...)
-		if err != nil {
-			return EventsPage{}, err
-		}
-		titles := map[string]string{}
-		for titleRows.Next() {
-			var key, title string
-			if err := titleRows.Scan(&key, &title); err != nil {
-				titleRows.Close()
-				return EventsPage{}, err
-			}
-			titles[strings.TrimPrefix(key, setting.ConversationTitlePrefix)] = title
-		}
-		err = titleRows.Err()
-		titleRows.Close()
-		if err != nil {
-			return EventsPage{}, err
-		}
-		for i := range items {
-			items[i].ConversationTitle = titles[items[i].SessionID]
-		}
+	titles, err := setting.ReadTitles(ctx, r.db, ids)
+	if err != nil {
+		return EventsPage{}, err
+	}
+	for i := range items {
+		item := &items[i]
+		item.ConversationTitle, item.ConversationMode, item.ConversationFixed = titles[item.SessionID].Display()
 	}
 	hasMore := len(items) > limit
 	if hasMore {
@@ -2328,6 +2315,11 @@ order by model`, args...)
 	return models, rows.Err()
 }
 
+// 关键词搜索和单会话筛选共用同一取值逻辑，兼容历史嵌套记录。
+const eventSessionIDExpr = `case when json_valid(raw_json) then
+ coalesce(nullif(trim(json_extract(raw_json,'$.session_id')), ''), trim(json_extract(raw_json,'$.detail.session_id')))
+ end`
+
 func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 	conditions := []string{"timestamp_ms >= ?", "timestamp_ms < ?"}
 	args := []any{filter.FromMS, filter.ToMS}
@@ -2352,9 +2344,7 @@ func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 		if len(filter.SearchSessionIDs) > 0 {
 			// 标题只匹配已同步会话。兼容两种历史结构，坏 JSON 不得中断整页查询。
 			ids, _ := json.Marshal(filter.SearchSessionIDs)
-			searchConditions = append(searchConditions, `case when json_valid(raw_json) then
-				coalesce(nullif(trim(json_extract(raw_json,'$.session_id')), ''), trim(json_extract(raw_json,'$.detail.session_id')))
-				end in (select value from json_each(?))`)
+			searchConditions = append(searchConditions, eventSessionIDExpr+" in (select value from json_each(?))")
 			args = append(args, string(ids))
 		}
 		searchAuthIndices := normalizeFilterValues(filter.SearchAuthIndices)
@@ -2382,6 +2372,10 @@ func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 		}
 	}
 	addInCondition("request_id", filter.RequestIDs)
+	if filter.SessionID != "" {
+		conditions = append(conditions, eventSessionIDExpr+" = ?")
+		args = append(args, filter.SessionID)
+	}
 	addInCondition("model", filter.Models)
 	addInCondition("resolved_model", filter.ResolvedModels)
 	addInCondition("case when nullif(resolved_model,'') is null then model else null end", filter.UnresolvedModels)

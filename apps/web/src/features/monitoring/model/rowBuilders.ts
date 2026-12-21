@@ -115,6 +115,7 @@ export const buildScopeFilteredRows = (
   const headerTraceId = normalizeScopeValue(scopeFilters.headerTraceId);
 
   return rows.filter((row) => {
+    if (scopeFilters.sessionId && row.sessionId !== scopeFilters.sessionId) return false;
     if (isActiveScopeFilterValue(scopeFilters.account)) {
       if (
         accountCriteria.provider &&

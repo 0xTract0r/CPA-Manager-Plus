@@ -64,6 +64,7 @@ import type {
   UseMonitoringDataParams,
   UseMonitoringDataReturn,
 } from '../model/types';
+import { useMonitoringLookup } from './useMonitoringLookup';
 import { loadMonitoringMetaPayload } from '../services/monitoringMetaService';
 import { useMonitoringAnalytics } from './useMonitoringAnalytics';
 
@@ -251,6 +252,32 @@ const uniqueOptionValues = (values: Array<string | null | undefined>) =>
     (left, right) => left.localeCompare(right)
   );
 
+const refreshConversationMetadata = (
+  items: MonitoringAnalyticsEventRow[],
+  page: MonitoringAnalyticsEventRow[]
+) => {
+  const latest = new Map<string, MonitoringAnalyticsEventRow>();
+  for (const row of page) {
+    if (row.session_id) latest.set(row.session_id, row);
+  }
+  let result = items;
+  items.forEach((item, index) => {
+    const row = item.session_id && latest.get(item.session_id);
+    if (!row ||
+        (row.conversation_title === item.conversation_title &&
+         row.conversation_mode === item.conversation_mode &&
+         row.conversation_fixed === item.conversation_fixed)) return;
+    if (result === items) result = items.slice();
+    result[index] = {
+      ...item,
+      conversation_title: row.conversation_title,
+      conversation_mode: row.conversation_mode,
+      conversation_fixed: row.conversation_fixed,
+    };
+  });
+  return result;
+};
+
 export const resolveMonitoringDisplayEventItems = ({
   analyticsData,
   currentPageItems,
@@ -274,12 +301,14 @@ export const resolveMonitoringDisplayEventItems = ({
     return eventsPageItems;
   }
 
-  const existingEventHashes = new Set(eventsPageItems.map((item) => item.event_hash));
+  // 请求标识不会随标题变化。将本页的新名称、模式和固定状态同步到已加载的同会话行。
+  const updated = refreshConversationMetadata(eventsPageItems, currentPageItems);
+  const existingEventHashes = new Set(updated.map((item) => item.event_hash));
   if (currentPageItems.every((item) => existingEventHashes.has(item.event_hash))) {
-    return eventsPageItems;
+    return updated;
   }
 
-  return mergeMonitoringEventsPageItems(eventsPageItems, currentPageItems, eventsBeforeMs);
+  return mergeMonitoringEventsPageItems(updated, currentPageItems, eventsBeforeMs);
 };
 
 export const resolveMonitoringPresentationSnapshot = ({
@@ -328,7 +357,6 @@ export function useMonitoringData({
   const { timeZone } = useTimezone();
   const [authFiles, setAuthFiles] = useState<AuthFileItem[]>([]);
   const [channels, setChannels] = useState<MonitoringChannelMeta[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [analyticsNowMs, setAnalyticsNowMs] = useState(() => Date.now());
   // 概览聚合(重的那套 stats)独立的降频时钟：与事件流共用 range/scope，但「当前时刻」锚点
@@ -366,19 +394,24 @@ export function useMonitoringData({
     };
   }, [overviewClock.nowMs, customTimeRange, timeRange]);
 
-  const refreshMeta = useCallback(
-    async (showLoading: boolean = true, options: { forceOverview?: boolean } = {}) => {
-      const { forceOverview = true } = options;
-      if (showLoading) {
-        setLoading(true);
-        setError('');
-      }
+  const loadMeta = useCallback(() => loadMonitoringMetaPayload(config), [config]);
+  const applyMeta = useCallback((payload: Awaited<ReturnType<typeof loadMonitoringMetaPayload>>) => {
+    if (!payload.authFailed) setAuthFiles(payload.authFiles);
+    if (!payload.channelsFailed) setChannels(payload.channels);
+    else if (payload.channels.length) setChannels((last) => last.length ? last : payload.channels);
+    setError(payload.error);
+  }, []);
+  const refreshLookups = useMonitoringLookup(loadMeta, applyMeta);
 
-      const payload = await loadMonitoringMetaPayload(config);
-      setAuthFiles(payload.authFiles);
-      setChannels(payload.channels);
-      setError(payload.error);
-      setLoading(false);
+  const [titleRevision, setTitleRevision] = useState(0);
+  const refreshTitles = useCallback(() => {
+    // 改名可能改变搜索结果和翻页范围，丢弃修改前的游标与在途响应。
+    setTitleRevision((n) => n + 1);
+  }, []);
+
+  const refreshMeta = useCallback(
+    async (_showLoading: boolean = true, options: { forceOverview?: boolean } = {}) => {
+      const { forceOverview = true } = options;
       setEventsPageState((previous) =>
         previous.beforeMs === null && previous.beforeId === null && !previous.loadingMore
           ? previous
@@ -394,25 +427,11 @@ export function useMonitoringData({
           ? previous
           : advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
       );
+      // 先推进时间窗口。账号查询超时不阻塞明细，也不清空之前成功取得的备注。
+      await refreshLookups(forceOverview);
     },
-    [config]
+    [refreshLookups]
   );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    loadMonitoringMetaPayload(config).then((payload) => {
-      if (cancelled) return;
-      setAuthFiles(payload.authFiles);
-      setChannels(payload.channels);
-      setError(payload.error);
-      setLoading(false);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [config]);
 
   const authMetaMap = useMemo(() => buildMonitoringAuthMetaMap(authFiles), [authFiles]);
 
@@ -486,8 +505,9 @@ export function useMonitoringData({
         searchApiKeyHash,
         analyticsFilters,
         analyticsGranularity
-      ),
+      ) + ':' + titleRevision,
     [
+      titleRevision,
       analyticsBounds,
       analyticsFilters,
       analyticsGranularity,
@@ -615,8 +635,11 @@ export function useMonitoringData({
       setEventsPageState((previous) => {
         const base =
           previous.scopeKey === eventsScopeKey ? previous : createEventsPageState(eventsScopeKey);
-        if (base.lastPageKey === pageKey) return base;
-        const items = mergeMonitoringEventsPageItems(base.items, page.items, requestBeforeMs);
+        const updated = refreshConversationMetadata(base.items, page.items);
+        if (base.lastPageKey === pageKey) {
+          return updated === base.items ? base : { ...base, items: updated };
+        }
+        const items = mergeMonitoringEventsPageItems(updated, page.items, requestBeforeMs);
         return {
           scopeKey: eventsScopeKey,
           beforeMs: requestBeforeMs,
@@ -1091,7 +1114,7 @@ export function useMonitoringData({
 
   return {
     // 首屏阻塞态只看概览请求；事件分页请求独立、较慢，不应阻塞 KPI/图表先渲染。
-    loading: loading || analytics.loading,
+    loading: analytics.loading,
     overview: {
       loading: analytics.loading,
       hasData: Boolean(analytics.data?.summary),
@@ -1142,6 +1165,7 @@ export function useMonitoringData({
     overviewDataStale,
     hasPresentationSnapshot: presentationResolution.hasPresentationSnapshot,
     refreshMeta,
+    refreshTitles,
     loadMoreEvents,
   };
 }
