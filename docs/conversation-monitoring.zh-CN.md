@@ -40,9 +40,11 @@ CPA 对当前 1214 私有路由返回压缩能力时，在「编辑 → 上下�
 
 ## 配置 Luna 自动命名
 
-Luna 命名由 CPA 网关（Core）完成，开关是 Core 配置中的 `conversation-titles`，默认 `false`。CPAMP 不再读取请求日志、不再查询 `/api-keys`、不再用客户端 Key 调用 `/v1/responses`。旧版通过 `POST /usage-service/conversation-titles` 发送 `mode` 为 `luna` 或 `claude-luna` 的授权已退役，现在返回 410 且不保存；GET 回读固定为 `luna_source: "core"`，`luna_enabled` 和 `claude_luna_enabled` 恒为 `false`。数据库中旧的调用方摘要不会被转换成新授权。
+Luna 命名由 CPA 网关（Core）完成，开关是 Core 配置中的 `conversation-titles`，默认 `false`。CPAMP 不再读取请求日志、不再查询 `/api-keys`、不再用客户端 Key 调用 `/v1/responses`。旧版通过 `POST /usage-service/conversation-titles` 发送 `mode` 为 `luna` 或 `claude-luna` 的授权已退役，现在返回 410 且不保存；GET 回读固定为 `luna_source: "core"`，`luna_enabled` 和 `claude_luna_enabled` 恒为 `false`。本版只忽略 settings 中旧的调用方摘要，不删除，也不会转换成新授权；旧版 CPAMP 仍会读取这些旧值。
 
-- **数据流**：Core 只对已认证、正常完成的请求，在内存中保留最后一条真人消息的脱敏短摘（不超过 160 字），按会话合并。支持 Claude Messages（`X-Claude-Code-Session-Id`）、Codex Responses（含 WebSocket 与 CCBridge 私有路由）和带 Codex 会话头的 Chat Completions，不靠账号、模型或 Key 推断会话。新消息敏感或含图片时撤回旧候选。短摘只作为 Core 内部 `gpt-6-luna` 推理的输入，固定使用网关自己的 ChatGPT 订阅（OAuth）账号，不使用调用方 Key；不进入面板、用量事件、日志或磁盘。
+新开关覆盖所有满足条件（已认证、正常完成、带可靠会话 ID）的调用方，不再按单个 Key 授权。开启前先确认全部调用方都允许命名；旧的单 Key 授权不会自动打开新开关。
+
+- **数据流**：Core 只对已认证、正常完成的请求，在内存中保留最后一条真人消息的脱敏短摘（不超过 160 字），按会话合并。支持 Claude Messages（`X-Claude-Code-Session-Id`）、Codex Responses（含 WebSocket 与 CCBridge 私有路由）和带 Codex 会话头的 Chat Completions，不靠账号、模型或 Key 推断会话。只取可用的真人文字，不发送图片。最新一条消息是纯图片、含敏感内容或没有可用文字时，撤销该会话待处理的旧候选；文字和图片混合的消息可能仍按其中的纯文本命名。失败的请求不改变候选。短摘只作为 Core 内部 `gpt-6-luna` 推理的输入，固定使用网关自己的 ChatGPT 订阅（OAuth）账号，不使用调用方 Key；不进入面板、用量事件、日志或磁盘。
 - **交换**：CPAMP 每 20 秒用现有 CPA 管理连接（同一地址和管理密钥）调用 `POST /v0/management/conversation-titles`。响应只有会话 ID、时间戳和生成的标题。CPAMP 在 SQLite settings 事务里判断：已有同步、手动或固定标题，或 30 分钟冷却未到的会话报告为跳过；其余在同一事务写入留位时间后批准，每轮最多 2 个。Codex 会话从首次出现起留 90 秒给本机标题同步，持续活动不会推迟。Claude Code 不等待。
 - **落库**：每次批准在 settings 里单独保存一次性网关许可（与冷却起点分开）。结果在事务中重新核对，只有许可未被使用、生成时间位于本次留位之后 5 分钟内时才允许落库，标题 2–36 字；时限内生成但稍晚收到（例如 CPAMP 重启后）仍可接收。落库或因同步、手动、固定名优先而丢弃时，事务内同时作废许可，冷却与优先级不变，重复投递或更早的结果都不会覆盖。旧版按 Key 授权留下的冷却时间仍然生效，但不构成许可。落库或确认可跳过后才向 Core 确认；写库失败不确认，下一轮重试。
 - **重启与断连**：冷却时间存在 SQLite，CPAMP 重启后仍然有效；Core 重启只会清空其内存中的候选和短摘。管理连接不可用、Core 未开启开关、旧版 Core 不支持该接口（404）、返回重定向或模型不是 `gpt-6-luna` 时，CPAMP 不留位、不批准，也不回退到其他方案。请求不跟随重定向，只发往配置的 CPA 管理地址；地址不能带凭据、查询或片段。HTTPS 不限主机；明文 HTTP 只允许 loopback 或私网 IP 字面量（例如隔离的 `http://10.1.1.201:18417` 测试实例），公网地址或主机名走 HTTP 时不发送管理密钥，命名停用。
@@ -50,9 +52,9 @@ Luna 命名由 CPA 网关（Core）完成，开关是 Core 配置中的 `convers
 
 ### 启用、回滚
 
-1. 先部署本版 CPAMP（自动退役旧的日志读取方案，旧授权失效），再部署支持该接口的 Core。
+1. 升级前先用旧版面板接口关闭旧策略：`POST /usage-service/conversation-titles` 分别发送 `{"mode":"luna","caller_hash":""}` 和 `{"mode":"claude-luna","caller_hash":""}`，再用 GET 回读，确认 `luna_enabled` 和 `claude_luna_enabled` 都为 `false`。然后部署本版 CPAMP，再部署支持该接口的 Core。
 2. 在 Core 配置中设置 `conversation-titles: true`，热更新生效。必须同时有 CPAMP 在线批准、可用的 Codex OAuth 订阅账号，才会调用 Luna。
-3. 回滚：把 `conversation-titles` 改回 `false`，Core 立即清空短摘并取消在途生成；已落库的 Luna 名称保留，可在面板改名或「跟随来源」。回退到旧版 CPAMP 不会恢复旧授权，需要重新配置。
+3. 回滚：把 `conversation-titles` 改回 `false`，Core 立即清空短摘并取消在途生成；已落库的 Luna 名称保留，可在面板改名或「跟随来源」。关闭 Core 开关只能停止新链路。旧版 CPAMP 会读取同一 settings 中的旧授权，在同一数据卷上回退旧面板前，必须确认旧授权已按第 1 步关闭，否则旧版可能重新开始读请求日志生成标题。
 
 ## 启动同步
 
