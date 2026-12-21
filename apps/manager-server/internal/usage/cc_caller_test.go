@@ -11,6 +11,8 @@ func TestPrivateCCCallerIdentity(t *testing.T) {
 	const prefix = "ccbridge:cc-1214-sol:sha256:"
 	for _, tc := range []struct{ source, alias, label, want string }{
 		{"compute-cheap", "cc-1214-sol", prefix + hash, hash},
+		{"private-route", "assistant", "ccbridge:assistant:sha256:" + hash, hash},
+		{"private-route", "assistant", prefix + hash, hashString(prefix + hash)},
 		{"compute-cheap", "cc-1214-sol", prefix + "bad", hashString(prefix + "bad")},
 		{"codex", "cc-1214-sol", prefix + hash, hashString(prefix + hash)},
 		{"compute-cheap", "ordinary", prefix + hash, hashString(prefix + hash)},
@@ -27,7 +29,7 @@ func TestPrivateCCCallerIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range []Event{event, imported} {
-			if e.APIKeyHash != tc.want || e.TTFTMS == nil || *e.TTFTMS != 73 || SessionIDFromRawJSON(e.RawJSON) != id || strings.Contains(e.RawJSON, prefix) {
+			if e.APIKeyHash != tc.want || e.TTFTMS == nil || *e.TTFTMS != 73 || SessionIDFromRawJSON(e.RawJSON) != id || strings.Contains(e.RawJSON, "ccbridge:") {
 				t.Error("identity, privacy, conversation or latency mismatch")
 			}
 		}
