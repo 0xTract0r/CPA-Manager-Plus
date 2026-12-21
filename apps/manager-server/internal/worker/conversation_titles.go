@@ -48,13 +48,14 @@ func NewConversationTitles(db setting.Repository, setup titleSetup) *Conversatio
 // 仅排队短标识，不向采集热路径添加数据库或网络等待。无会话 ID 的生成请求不能回流。
 func (w *ConversationTitles) HandleUsageEvents(ctx context.Context, cfg collector.RuntimeConfig, events []usage.Event) {
 	for _, e := range events {
-		if e.Failed || e.Method != "POST" || e.Path != "/v1/responses" ||
-			(e.ExecutorType != "CodexExecutor" && e.ExecutorType != "CodexWebsocketsExecutor") ||
+		if e.Failed || e.Method != "POST" ||
 			!requestIDPattern.MatchString(e.RequestID) || len(e.APIKeyHash) != 64 {
 			continue
 		}
 		sid := usage.SessionIDFromRawJSON(e.RawJSON)
-		if !setting.ValidThread(sid) {
+		codex := e.Path == "/v1/responses" && (e.ExecutorType == "CodexExecutor" || e.ExecutorType == "CodexWebsocketsExecutor") && strings.HasPrefix(sid, "codex:")
+		claude := e.Path == "/v1/messages" && e.ExecutorType == "ClaudeExecutor" && strings.HasPrefix(sid, "claude:")
+		if (!codex && !claude) || !setting.ValidThread(sid) {
 			continue
 		}
 		select {
@@ -79,20 +80,29 @@ func (w *ConversationTitles) Run(ctx context.Context) {
 			// 留出一次本机标题同步的时间。同会话只保留一条最新请求，连续活动不推迟到期时间。
 			prior, ok := pending[c.session]
 			if !ok && len(pending) < 128 {
-				pending[c.session] = pendingTitle{c, time.Now().Add(90 * time.Second)}
+				// Claude 不等待本地索引，尽量在新请求日志归档前读取。
+				delay := 90 * time.Second
+				if setting.ThreadPolicy(c.session) == setting.ClaudeTitles {
+					delay = 3 * time.Second
+				}
+				pending[c.session] = pendingTitle{c, time.Now().Add(delay)}
 			} else if ok && c.at > prior.at {
 				prior.titleCandidate = c
 				pending[c.session] = prior
 			}
 		case now := <-ticker.C:
-			caller, err := w.db.TitleCaller(ctx)
-			if err != nil || caller == "" {
-				clear(pending)
+			if len(pending) == 0 {
 				continue
+			}
+			allowed := make(map[setting.TitlePolicy]string, 2)
+			for _, policy := range []setting.TitlePolicy{setting.CodexTitles, setting.ClaudeTitles} {
+				if caller, err := w.db.TitleCaller(ctx, policy); err == nil {
+					allowed[policy] = caller
+				}
 			}
 			budget := 4
 			for id, item := range pending {
-				if item.caller != caller || now.Sub(time.UnixMilli(item.at)) > 10*time.Minute {
+				if item.caller != allowed[setting.ThreadPolicy(id)] || now.Sub(time.UnixMilli(item.at)) > 10*time.Minute {
 					delete(pending, id)
 					continue
 				}
@@ -121,7 +131,7 @@ func (w *ConversationTitles) process(ctx context.Context, c titleCandidate) bool
 	}
 	ctx, cancel := context.WithTimeout(ctx, 28*time.Second)
 	defer cancel()
-	excerpt := w.excerpt(ctx, base+"/v0/management/request-log-by-id/"+c.request, key, c.session)
+	excerpt := w.excerpt(ctx, base+"/v0/management/request-log-by-id/"+c.request, key, c)
 	if excerpt == "" {
 		return true
 	}
@@ -177,14 +187,14 @@ func (w *ConversationTitles) process(ctx context.Context, c titleCandidate) bool
 	return true
 }
 
-func (w *ConversationTitles) open(ctx context.Context, endpoint, token string, payload []byte) io.ReadCloser {
+func (w *ConversationTitles) open(ctx context.Context, endpoint, token string, payload []byte) (io.ReadCloser, int) {
 	method := http.MethodGet
 	if payload != nil {
 		method = http.MethodPost
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "cpamp-conversation-title/1")
@@ -193,26 +203,38 @@ func (w *ConversationTitles) open(ctx context.Context, endpoint, token string, p
 	}
 	res, err := w.client.Do(req)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
-		return nil
+		return nil, res.StatusCode
 	}
-	return res.Body
+	return res.Body, res.StatusCode
 }
 
-func (w *ConversationTitles) excerpt(ctx context.Context, endpoint, key, session string) string {
-	body := w.open(ctx, endpoint, key, nil)
+func (w *ConversationTitles) excerpt(ctx context.Context, endpoint, key string, c titleCandidate) string {
+	body, status := w.open(ctx, endpoint, key, nil)
+	// 新日志可能还未落盘或归档暂不可读。只重试读取，不重试模型请求。
+	if setting.ThreadPolicy(c.session) == setting.ClaudeTitles && (status == http.StatusNotFound || status == http.StatusServiceUnavailable) {
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(5 * time.Second):
+		}
+		if due, err := w.db.LunaDue(ctx, c.session, c.caller, time.Now().UnixMilli()); err != nil || !due {
+			return ""
+		}
+		body, _ = w.open(ctx, endpoint, key, nil)
+	}
 	if body == nil {
 		return ""
 	}
 	defer body.Close()
-	return userExcerpt(io.LimitReader(body, 8<<20), session)
+	return userExcerpt(io.LimitReader(body, 8<<20), c.session)
 }
 
 func (w *ConversationTitles) call(ctx context.Context, endpoint, token string, payload []byte, limit int64) []byte {
-	body := w.open(ctx, endpoint, token, payload)
+	body, _ := w.open(ctx, endpoint, token, payload)
 	if body == nil {
 		return nil
 	}

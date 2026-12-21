@@ -3039,6 +3039,8 @@
     "name_import_help": "在使用 Codex 的電腦以 Node.js 22 執行下列命令，再選取 titles.json。請妥善保管檔案。",
     "name_import_scope": "只上傳目前篩選下已載入的 Codex 標題。覆蓋未固定的同對話名稱，匯入後標為手動。",
     "conversation": "對話",
+    "claude_title_pending": "尚未命名",
+    "claude_title_hint": "啟用後，Luna 會以最近一則使用者訊息的去識別短摘命名。活躍對話至少間隔 30 分鐘才會更新。",
     "conversation_pending": "對話名稱未同步",
     "conversation_no_session_hint": "對話名稱透過工作階段 ID 自動關聯。這筆請求沒有工作階段 ID，無法配對對話名稱。",
     "conversation_pending_hint": "已有工作階段識別，等待本機同步標題。",

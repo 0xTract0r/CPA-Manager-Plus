@@ -151,7 +151,7 @@ func TestConversationTitleSourcesSurvivePin(t *testing.T) {
 		}
 	}
 	check("", "", false)
-	if err := db.Settings.SetTitleCaller(ctx, "test"); err != nil {
+	if err := db.Settings.SetTitleCaller(ctx, setting.CodexTitles, "test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"", "生成名"} {

@@ -11,7 +11,21 @@ import (
 )
 
 const statePrefix = "conversation-state:"
-const policyKey = "conversation-luna-caller"
+
+// 两种客户端独立授权，原 Codex 配置不能自动授权 Claude。
+type TitlePolicy string
+
+const (
+	CodexTitles  TitlePolicy = "conversation-luna-caller"
+	ClaudeTitles TitlePolicy = "conversation-claude-luna-caller"
+)
+
+func ThreadPolicy(id string) TitlePolicy {
+	if strings.HasPrefix(id, "claude:") {
+		return ClaudeTitles
+	}
+	return CodexTitles
+}
 
 type TitleState struct {
 	Manual     string
@@ -42,7 +56,7 @@ func (s TitleState) Display() (string, string, bool) {
 	return "", "", false
 }
 
-func ValidThread(id string) bool { return codexSessionID.MatchString(id) }
+func ValidThread(id string) bool { return threadID.MatchString(id) }
 
 type titleReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -95,17 +109,23 @@ func ReadTitles(ctx context.Context, db titleReader, ids []string) (map[string]T
 	return result, rows.Err()
 }
 
-func (r *repository) TitleCaller(ctx context.Context) (string, error) {
+func (r *repository) TitleCaller(ctx context.Context, policy TitlePolicy) (string, error) {
+	if policy != CodexTitles && policy != ClaudeTitles {
+		return "", errors.New("unknown title policy")
+	}
 	var caller string
-	err := r.db.QueryRowContext(ctx, "select value from settings where key=?", policyKey).Scan(&caller)
+	err := r.db.QueryRowContext(ctx, "select value from settings where key=?", policy).Scan(&caller)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return caller, err
 }
 
-func (r *repository) SetTitleCaller(ctx context.Context, caller string) error {
-	_, err := r.db.ExecContext(ctx, `insert into settings(key,value,updated_at_ms) values(?,?,?) on conflict(key) do update set value=excluded.value,updated_at_ms=excluded.updated_at_ms`, policyKey, caller, time.Now().UnixMilli())
+func (r *repository) SetTitleCaller(ctx context.Context, policy TitlePolicy, caller string) error {
+	if policy != CodexTitles && policy != ClaudeTitles {
+		return errors.New("unknown title policy")
+	}
+	_, err := r.db.ExecContext(ctx, `insert into settings(key,value,updated_at_ms) values(?,?,?) on conflict(key) do update set value=excluded.value,updated_at_ms=excluded.updated_at_ms`, policy, caller, time.Now().UnixMilli())
 	return err
 }
 
@@ -186,7 +206,7 @@ func (s TitleState) due(at int64) bool {
 
 // 取日志前检查资格，避免读取已命名或未授权会话。真正发起推理时再原子预留。
 func (r *repository) LunaDue(ctx context.Context, id, caller string, at int64) (bool, error) {
-	active, err := r.TitleCaller(ctx)
+	active, err := r.TitleCaller(ctx, ThreadPolicy(id))
 	if err != nil || caller == "" || active != caller || !ValidThread(id) {
 		return false, err
 	}
@@ -205,7 +225,7 @@ func (r *repository) UpdateLunaTitle(ctx context.Context, id, caller string, at 
 	}
 	defer tx.Rollback()
 	var active string
-	if err := tx.QueryRowContext(ctx, "select value from settings where key=?", policyKey).Scan(&active); err != nil || caller != active {
+	if err := tx.QueryRowContext(ctx, "select value from settings where key=?", ThreadPolicy(id)).Scan(&active); err != nil || caller != active {
 		return false, err
 	}
 	states, err := ReadTitles(ctx, tx, []string{id})

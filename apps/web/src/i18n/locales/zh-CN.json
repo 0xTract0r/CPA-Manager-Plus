@@ -3039,6 +3039,8 @@
     "name_import_help": "在使用 Codex 的电脑上用 Node.js 22 运行以下命令，选择生成的 titles.json。请妥善保管文件。",
     "name_import_scope": "只上传当前筛选下已加载的 Codex 会话标题。会覆盖未固定的同会话名称，导入后标为手动。",
     "conversation": "对话",
+    "claude_title_pending": "尚未命名",
+    "claude_title_hint": "启用后，Luna 根据最近一条用户消息的脱敏短摘命名。活跃对话至少间隔 30 分钟再更新。",
     "conversation_pending": "对话名称未同步",
     "conversation_no_session_hint": "对话名通过会话 ID 自动关联。这条请求没有会话 ID，无法匹配对话名。",
     "conversation_pending_hint": "已有会话标识，等待本机同步标题。",

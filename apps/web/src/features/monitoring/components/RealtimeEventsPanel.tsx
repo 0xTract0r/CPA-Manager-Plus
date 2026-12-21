@@ -2267,9 +2267,10 @@ export function RealtimeEventsPanel({
               const latencyToneClass = getRealtimeDurationToneClass(row.latencyMs);
               const cacheHitRate = computeCacheHitRate(row);
               const cacheHitRateToneClass = getRealtimeCacheHitRateToneClass(cacheHitRate);
-              const text = row.conversationTitle || t('monitoring.conversation_pending');
+              const text = row.conversationTitle || t(row.sessionId?.startsWith('claude:')
+                ? 'monitoring.claude_title_pending' : 'monitoring.conversation_pending');
               const conversationMeta = compactLayout && canEditTitles && row.sessionId &&
-                /^codex:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.sessionId) ? (
+                /^(?:codex|claude):[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.sessionId) ? (
                 <TitleLine row={row} edit={() => setEditor(row)}>
                   <RealtimeSourceNameCell
                     text={text}
