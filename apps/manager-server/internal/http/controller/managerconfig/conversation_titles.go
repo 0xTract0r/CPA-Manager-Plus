@@ -1,7 +1,6 @@
 package managerconfig
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,7 +11,7 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/repository/setting"
 )
 
-// PUT 是兼容的本机同步通道。POST 单独管理展示覆盖和显式选择的调用方。
+// PUT 是兼容的本机同步通道。POST 管理展示覆盖；Luna 授权已移至 Core 网关。
 func (h *Handler) ConversationTitles(w http.ResponseWriter, r *http.Request) {
 	if !middleware.AuthorizePanel(w, r, h.App.AdminAuthService) {
 		return
@@ -20,17 +19,8 @@ func (h *Handler) ConversationTitles(w http.ResponseWriter, r *http.Request) {
 	db := h.App.Store.Settings
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
-		caller, err := db.TitleCaller(ctx, setting.CodexTitles)
-		if err != nil {
-			response.Error(w, 500, errors.New("cannot read title settings"))
-			return
-		}
-		claude, err := db.TitleCaller(ctx, setting.ClaudeTitles)
-		if err != nil {
-			response.Error(w, 500, errors.New("cannot read title settings"))
-			return
-		}
-		response.JSON(w, 200, map[string]bool{"luna_enabled": caller != "", "claude_luna_enabled": claude != ""})
+		// Luna 命名已移至 Core 网关，由 Core 配置 conversation-titles 控制。旧的调用方授权不再生效。
+		response.JSON(w, 200, map[string]any{"luna_source": "core", "luna_enabled": false, "claude_luna_enabled": false})
 		return
 	}
 	if r.Method != http.MethodPut && r.Method != http.MethodPost {
@@ -69,24 +59,8 @@ func (h *Handler) ConversationTitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if edit.Mode == "luna" || edit.Mode == "claude-luna" {
-		policy, field := setting.CodexTitles, "luna_enabled"
-		if edit.Mode == "claude-luna" {
-			policy, field = setting.ClaudeTitles, "claude_luna_enabled"
-		}
-		if edit.Caller == nil || len(edit.Items) != 0 {
-			response.Error(w, 400, errors.New("missing caller selection"))
-			return
-		}
-		raw, err := hex.DecodeString(*edit.Caller)
-		if err != nil || (len(raw) != 0 && len(raw) != 32) {
-			response.Error(w, 400, errors.New("invalid caller selection"))
-			return
-		}
-		if db.SetTitleCaller(ctx, policy, hex.EncodeToString(raw)) != nil {
-			response.Error(w, 500, errors.New("cannot save title settings"))
-			return
-		}
-		response.JSON(w, 200, map[string]bool{field: len(raw) > 0})
+		// 不保存、不转换旧的单 Key 授权，避免误以为已生效。
+		response.Error(w, http.StatusGone, errors.New("luna naming moved to the CPA gateway setting conversation-titles"))
 		return
 	}
 	n, err := db.EditTitles(ctx, edit.Mode, edit.Items)

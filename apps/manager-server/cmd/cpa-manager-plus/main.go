@@ -22,6 +22,7 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/security"
 	bootstrapservice "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/bootstrap"
 	collectorservice "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/collector"
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/service/cpa"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/store"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/worker"
 )
@@ -111,16 +112,16 @@ func runServer() {
 	)
 	serverApp.AppContext().AutomationRuntimeService = automationRuntime
 	automationRuntime.Start(ctx)
+	// 对话命名只经已鉴权的 CPA 管理连接与 Core 交换 ID 和结果，不订阅用量事件。
 	titles := worker.NewConversationTitles(db.Settings, func(ctx context.Context) (string, string) {
 		setup, ok, err := serverApp.AppContext().ManagerConfigService.ResolveSetup(ctx)
 		if err != nil || !ok {
 			return "", ""
 		}
-		return setup.CPAUpstreamURL, setup.ManagementKey
+		return cpa.NormalizeBaseURL(setup.CPAUpstreamURL), setup.ManagementKey
 	})
 	go titles.Run(ctx)
 	manager.SetUsageEventHandler(worker.NewUsageEventFanout(
-		titles,
 		automationRuntime.UsageEventHandler(),
 		accountHistoryRollupWorker,
 		dashboardHourlyRollupWorker,

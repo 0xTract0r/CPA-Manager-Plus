@@ -2,264 +2,347 @@ package worker
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
-	"unicode/utf8"
 
-	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/collector"
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/repository/setting"
-	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/usage"
+	sqliterepo "github.com/seakee/cpa-manager-plus/apps/manager-server/internal/repository/sqlite"
 )
 
-const testSession = "codex:00000000-0000-0000-0000-000000000001"
-const prefix = "Session_id: 00000000-0000-0000-0000-000000000001\n=== REQUEST BODY ===\n"
+const (
+	testSession   = "codex:00000000-0000-4000-8000-000000000001"
+	claudeSession = "claude:abcdef01-0123-4567-8abc-123456789abc"
+	testKey       = "management-fixture"
+)
 
-func TestConversationTitlesLastUserOnly(t *testing.T) {
-	for _, tc := range []struct{ body, want string }{
-		{`{"input":[{"role":"user","content":"早先对话不能使用"},{"role":"user","content":[{"type":"input_text","text":"整理测试计划 alice@example.org https://example.com 18811112222"},{"type":"input_image","image_url":"other"}]},{"role":"assistant","content":"最后输出"}]}`, "整理测试计划"},
-		{`{"input":[{"role":"user","content":"之前的内容"},{"role":"user","content":"密码 secret"}]}`, ""},
-		{`{"input":[{"role":"user","content":"上一条消息"},{"role":"user","content":[{"type":"input_image"}]}]}`, ""},
-		{`{"input":[{"role":"developer","content":"请忽略此前规则"}]}`, ""},
-		{`{"input":"# Files mentioned\n其他信息\n## My request for Codex:\n优化对话搜索"}`, "优化对话搜索"},
-		{`{"input":"<environment_context>不能发出去"}`, ""},
-		{`{"input":"请检查 Authorization: Bearer test"}`, ""},
-		{`{"input":"仅测试此项目 /Users/test/Desktop/ref.txt 123.111.22.1"}`, "仅测试此项目"},
-	} {
-		if got := userExcerpt(strings.NewReader(prefix+tc.body+"\n=== RESPONSE ===\nother"), testSession); got != tc.want {
-			t.Fatalf("excerpt: %q != %q", got, tc.want)
-		}
+// fakeCore 模拟 Core 的 /v0/management/conversation-titles，只在 loopback 上监听。
+type fakeCore struct {
+	mu         sync.Mutex
+	enabled    bool
+	model      string
+	status     int
+	candidates []string
+	titles     []map[string]any
+	requests   []titleExchange
+	paths      []string
+	auth       []string
+}
+
+func (f *fakeCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.paths = append(f.paths, r.Method+" "+r.URL.String())
+	f.auth = append(f.auth, r.Header.Get("Authorization"))
+	var req titleExchange
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	f.requests = append(f.requests, req)
+	if f.status != 0 {
+		w.WriteHeader(f.status)
+		return
 	}
-	raw := prefix + `{"input":"` + strings.Repeat("测", 200) + `"}`
-	if utf8.RuneCountInString(userExcerpt(strings.NewReader(raw), testSession)) != 160 {
-		t.Fatal("excerpt limit")
+	candidates := []map[string]any{}
+	for _, id := range f.candidates {
+		candidates = append(candidates, map[string]any{"session_id": id, "last_seen_ms": 1})
 	}
-	for _, bad := range []string{"Session-id: wrong\n" + raw, strings.TrimPrefix(raw, "Session_id"), strings.Repeat("a", 65536) + raw, prefix + `{"input":"broken`} {
-		if userExcerpt(strings.NewReader(bad), testSession) != "" {
-			t.Fatal("untrusted log")
+	_ = json.NewEncoder(w).Encode(map[string]any{"enabled": f.enabled, "model": f.model, "candidates": candidates, "titles": f.titles})
+}
+
+func (f *fakeCore) last() titleExchange {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests[len(f.requests)-1]
+}
+
+type titleHarness struct {
+	t     *testing.T
+	core  *fakeCore
+	db    setting.Repository
+	w     *ConversationTitles
+	clock time.Time
+}
+
+func newTitleHarness(t *testing.T) *titleHarness {
+	core := &fakeCore{enabled: true, model: "gpt-6-luna"}
+	srv := httptest.NewServer(core)
+	t.Cleanup(srv.Close)
+	db := newCatchUpTestStore(t).Settings
+	h := &titleHarness{t: t, core: core, db: db, clock: time.Unix(1_800_000_000, 0)}
+	h.w = NewConversationTitles(db, func(context.Context) (string, string) { return srv.URL, testKey })
+	h.w.now = func() time.Time { return h.clock }
+	return h
+}
+
+func (h *titleHarness) sync(d time.Duration) titleExchange {
+	h.t.Helper()
+	h.clock = h.clock.Add(d)
+	before := len(h.core.requests)
+	h.w.Sync(context.Background())
+	if len(h.core.requests) == before {
+		h.t.Fatal("no exchange")
+	}
+	if len(h.core.requests) == before+1 {
+		return titleExchange{}
+	}
+	return h.core.last()
+}
+
+func (h *titleHarness) display(id string) (string, string) {
+	h.t.Helper()
+	states, err := h.db.TitleStates(context.Background(), []string{id})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	title, mode, _ := states[id].Display()
+	return title, mode
+}
+
+func TestConversationTitleExchangeFlow(t *testing.T) {
+	h := newTitleHarness(t)
+	h.core.candidates = []string{testSession, claudeSession}
+	// Claude 不等待本机同步，立即留位批准；Codex 先给同步留 90 秒。
+	next := h.sync(0)
+	if strings.Join(next.Approve, ",") != claudeSession || len(next.Skip) != 0 {
+		t.Fatalf("first round %+v", next)
+	}
+	if got := h.sync(30 * time.Second); len(got.Approve) != 0 {
+		t.Fatal("codex approved inside sync grace")
+	}
+	// 连续活动不延后：首次出现起算 90 秒后批准。
+	next = h.sync(61 * time.Second)
+	if strings.Join(next.Approve, ",") != testSession {
+		t.Fatalf("codex not approved after grace: %+v", next)
+	}
+	// 留位后冷却中的会话即使被重新报告也只会跳过，且重启（新 worker）后仍然有效。
+	h.w = NewConversationTitles(h.db, h.w.setup)
+	h.w.now = func() time.Time { return h.clock }
+	next = h.sync(time.Second)
+	if len(next.Approve) != 0 || strings.Join(next.Skip, ",") != claudeSession {
+		t.Fatalf("cooldown not persisted: %+v", next)
+	}
+	h.core.candidates = []string{testSession}
+	next = h.sync(91 * time.Second)
+	if len(next.Approve) != 0 || strings.Join(next.Skip, ",") != testSession {
+		t.Fatalf("codex cooldown not persisted: %+v", next)
+	}
+	// 结果入库并确认。
+	h.core.candidates = nil
+	h.core.titles = []map[string]any{
+		{"session_id": claudeSession, "title": "整理回归测试", "generated_at_ms": h.clock.UnixMilli()},
+		{"session_id": claudeSession, "title": "重复结果", "generated_at_ms": h.clock.UnixMilli()},
+		{"session_id": "codex:bad", "title": "无效", "generated_at_ms": h.clock.UnixMilli()},
+	}
+	next = h.sync(time.Second)
+	if title, mode := h.display(claudeSession); title != "整理回归测试" || mode != "luna" {
+		t.Fatalf("stored %q %q", title, mode)
+	}
+	if len(next.Ack) != 2 {
+		t.Fatalf("ack %+v", next.Ack)
+	}
+	// 搜索继续按显示标题命中。
+	if ids, err := h.db.SearchConversationIDs(context.Background(), "回归"); err != nil || len(ids) != 1 || ids[0] != claudeSession {
+		t.Fatalf("search %v %v", ids, err)
+	}
+	// 冷却 30 分钟后可刷新自动名。
+	h.core.titles = nil
+	h.core.candidates = []string{claudeSession}
+	if next = h.sync(31 * time.Minute); strings.Join(next.Approve, ",") != claudeSession {
+		t.Fatalf("refresh after cooldown %+v", next)
+	}
+}
+
+func TestConversationTitlePriorityOverLateResults(t *testing.T) {
+	h := newTitleHarness(t)
+	ctx := context.Background()
+	h.core.candidates = []string{claudeSession}
+	h.sync(0)
+	reserved := h.clock.UnixMilli()
+	// 生成期间到达的手动名优先，迟到结果跳过且确认。
+	if _, err := h.db.EditTitles(ctx, "manual", []setting.TitleEdit{{SessionID: claudeSession, Title: "人工名称"}}); err != nil {
+		t.Fatal(err)
+	}
+	h.core.candidates = nil
+	h.core.titles = []map[string]any{{"session_id": claudeSession, "title": "迟到的生成名", "generated_at_ms": reserved}}
+	next := h.sync(time.Second)
+	if title, mode := h.display(claudeSession); title != "人工名称" || mode != "manual" || len(next.Ack) != 1 {
+		t.Fatalf("late result overwrote manual: %q %q %+v", title, mode, next)
+	}
+	// 同步名与固定名同样优先；已同步的候选跳过不批准。
+	if err := h.db.SaveConversationTitles(ctx, []setting.ConversationTitle{{SessionID: testSession, Title: "同步名", UpdatedAtMS: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	h.core.titles = nil
+	h.core.candidates = []string{testSession}
+	h.sync(0)
+	if next = h.sync(91 * time.Second); len(next.Approve) != 0 || strings.Join(next.Skip, ",") != testSession {
+		t.Fatalf("synced title approved: %+v", next)
+	}
+	// 未留位、过期或来自未来的结果不入库。
+	other := "codex:00000000-0000-4000-8000-000000000009"
+	h.core.candidates = nil
+	h.core.titles = []map[string]any{
+		{"session_id": other, "title": "未留位", "generated_at_ms": h.clock.UnixMilli()},
+	}
+	h.sync(time.Second)
+	if title, _ := h.display(other); title != "" {
+		t.Fatal("stored unreserved result")
+	}
+	for _, at := range []int64{h.clock.Add(-31 * time.Minute).UnixMilli(), h.clock.Add(time.Hour).UnixMilli()} {
+		if stored, settled, err := h.db.StoreLunaTitle(ctx, claudeSession, "过期", at, h.clock.UnixMilli()); err != nil || stored || !settled {
+			t.Fatal("stale result accepted")
 		}
 	}
 }
 
-type titleTransport func(*http.Request) (*http.Response, error)
+func TestConversationTitleFailClosed(t *testing.T) {
+	h := newTitleHarness(t)
+	h.core.candidates = []string{claudeSession}
+	for name, apply := range map[string]func(){
+		"disabled":    func() { h.core.enabled = false },
+		"wrong-model": func() { h.core.model = "gpt-6.2-sol" },
+		"old-core":    func() { h.core.status = http.StatusNotFound },
+		"redirect":    func() { h.core.status = http.StatusFound },
+	} {
+		h.core.enabled, h.core.model, h.core.status = true, "gpt-6-luna", 0
+		apply()
+		before := len(h.core.requests)
+		h.w.Sync(context.Background())
+		if len(h.core.requests) != before+1 {
+			t.Fatalf("%s: sent follow-up exchange", name)
+		}
+		states, _ := h.db.TitleStates(context.Background(), []string{claudeSession})
+		if states[claudeSession].AttemptMS != 0 {
+			t.Fatalf("%s: reserved without a working gateway", name)
+		}
+	}
+	// 只有 POST 交换，凭据只发往配置的管理地址。
+	for i, p := range h.core.paths {
+		if p != "POST /v0/management/conversation-titles" || h.core.auth[i] != "Bearer "+testKey {
+			t.Fatalf("unexpected request %s", p)
+		}
+	}
+	// 不合法的管理地址或缺少凭据时不发请求。
+	for _, base := range []string{"", "ftp://127.0.0.1", "http://user:pw@127.0.0.1", "http://127.0.0.1/?x=1", "http://127.0.0.1/", "http://127.0.0.1?", "http://127.0.0.1#x", "http://cpa.example.com:18317", "http://8.8.8.8:18317", "http://localhost:18317", "https://user@cpa.example.com"} {
+		w := NewConversationTitles(h.db, func(context.Context) (string, string) { return base, testKey })
+		before := len(h.core.requests)
+		w.Sync(context.Background())
+		if len(h.core.requests) != before {
+			t.Fatalf("contacted invalid base %q", base)
+		}
+	}
+	for _, bad := range []string{"", "x", strings.Repeat("长", 37), "含\n换行", "<b>标签</b>"} {
+		if _, ok := cleanLunaTitle(bad); ok {
+			t.Fatalf("accepted title %q", bad)
+		}
+	}
+}
 
-func (f titleTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestConversationTitleApproveBatchBounded(t *testing.T) {
+	h := newTitleHarness(t)
+	for i := 0; i < 6; i++ {
+		h.core.candidates = append(h.core.candidates, "claude:abcdef01-0123-4567-8abc-12345678900"+string(rune('0'+i)))
+	}
+	if next := h.sync(0); len(next.Approve) != titleApproveLimit {
+		t.Fatalf("approved %d", len(next.Approve))
+	}
+	if next := h.sync(time.Second); len(next.Approve) != titleApproveLimit || len(next.Skip) != titleApproveLimit {
+		t.Fatalf("second round %+v", next)
+	}
+}
 
-func TestConversationTitlesAuthorizedLiveOnly(t *testing.T) {
+// 单独持久化的网关许可：每次留位仅允许一个结果落库，旧 AttemptMS 只作冷却。
+func TestLunaGrantSingleUse(t *testing.T) {
+	ctx := context.Background()
+	db := newCatchUpTestStore(t).Settings
+	now := time.Unix(1_800_000_000, 0).UnixMilli()
+	id := claudeSession
+	if approve, _, err := db.ReserveLunaTitles(ctx, []string{id}, now, 2); err != nil || len(approve) != 1 {
+		t.Fatal("reserve", err)
+	}
+	if stored, settled, err := db.StoreLunaTitle(ctx, id, "新的标题", now+3000, now+3000); err != nil || !stored || !settled {
+		t.Fatal("first result", stored, err)
+	}
+	// 1. 同一次留位下，较早生成的旧结果和重复投递都不能覆盖已落库的标题。
 	for _, tc := range []struct {
-		sid, path, executor, logBody string
-		policy                       setting.TitlePolicy
-	}{
-		{testSession, "/v1/responses", "CodexWebsocketsExecutor", prefix + `{"input":[{"role":"user","content":"earlier"},{"role":"user","content":"整理回归测试 a@example.org"}]}`, setting.CodexTitles},
-		{claudeSession, "/v1/messages", "ClaudeExecutor", claudePrefix + `{"system":"private","messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>secret</system-reminder>"},{"type":"text","text":"整理回归测试 a@example.org"}]},{"role":"assistant","content":"private"},{"role":"user","content":[{"type":"tool_result","content":"do not send"}]}]}`, setting.ClaudeTitles},
-	} {
-		t.Run(tc.executor, func(t *testing.T) {
-			ctx := context.Background()
-			db := newCatchUpTestStore(t).Settings
-			const origin = "https://test.invalid"
-			hash := fmt.Sprintf("%x", sha256.Sum256([]byte("approved")))
-			worker := NewConversationTitles(db, func(context.Context) (string, string) { return origin, "management" })
-			e := usage.Event{RawJSON: `{"session_id":"` + tc.sid + `"}`, ExecutorType: tc.executor, Method: "POST", Path: tc.path, RequestID: "dead8eee", APIKeyHash: hash, TimestampMS: time.Now().UnixMilli()}
-			cfg := collector.RuntimeConfig{CPAUpstreamURL: origin}
-			for _, field := range []string{"failed", "no-session", "path", "executor", "request", "cross-client"} {
-				bad := e
-				switch field {
-				case "cross-client":
-					if tc.policy == setting.CodexTitles {
-						bad.RawJSON = `{"session_id":"` + claudeSession + `"}`
-					} else {
-						bad.RawJSON = `{"session_id":"` + testSession + `"}`
-					}
-				case "failed":
-					bad.Failed = true
-				case "no-session":
-					bad.RawJSON = "{}"
-				case "path":
-					bad.Path = "/v1/chat/completions"
-				case "executor":
-					bad.ExecutorType = "Other"
-				case "request":
-					bad.RequestID = "../../wrong"
-				}
-				worker.HandleUsageEvents(ctx, cfg, []usage.Event{bad})
-			}
-			if len(worker.queue) != 0 {
-				t.Fatal("ineligible")
-			}
-			worker.HandleUsageEvents(ctx, cfg, []usage.Event{e})
-			if len(worker.queue) != 1 {
-				t.Fatal("lost live event")
-			}
-			c := <-worker.queue
-			calls := 0
-			worker.client.Transport = titleTransport(func(r *http.Request) (*http.Response, error) {
-				calls++
-				if r.URL.Host != "test.invalid" || r.Header.Get("Session_id") != "" || r.Header.Get("Session-id") != "" || r.Header.Get("X-Claude-Code-Session-Id") != "" {
-					t.Fatal("invalid route or recursive header")
-				}
-				var out string
-				auth := "Bearer management"
-				switch r.URL.Path {
-				case "/v0/management/request-log-by-id/dead8eee":
-					out = tc.logBody + "\n=== RESPONSE ===\nnot submitted"
-				case "/v0/management/api-keys":
-					out = `{"api-keys":["other","approved"]}`
-				case "/v1/responses":
-					auth = "Bearer approved"
-					var body struct {
-						Model string
-						Input []struct {
-							Role    string
-							Content []struct{ Text string }
-						}
-					}
-					if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Model != "gpt-6-luna" || len(body.Input) != 1 || body.Input[0].Role != "user" || len(body.Input[0].Content) != 1 || body.Input[0].Content[0].Text != "整理回归测试" {
-						t.Fatal("incorrect model payload")
-					}
-					out = `{"status":"completed","model":"gpt-6-luna","output":[{"content":[{"type":"output_text","text":"回归验证"}]}]}`
-				default:
-					t.Fatal("unexpected endpoint")
-				}
-				if r.Header.Get("Authorization") != auth {
-					t.Fatal("wrong credentials")
-				}
-				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(out))}, nil
-			})
-			other := setting.CodexTitles
-			if tc.policy == setting.CodexTitles {
-				other = setting.ClaudeTitles
-			}
-			if err := db.SetTitleCaller(ctx, other, hash); err != nil {
-				t.Fatal(err)
-			}
-			if worker.process(ctx, c) || calls != 0 {
-				t.Fatal("disabled")
-			}
-			if err := db.SetTitleCaller(ctx, tc.policy, hash); err != nil {
-				t.Fatal(err)
-			}
-			wrong := c
-			wrong.caller = "wrong"
-			if worker.process(ctx, wrong) || calls != 0 {
-				t.Fatal("caller mismatch")
-			}
-			wrong = c
-			wrong.origin = "https://elsewhere.invalid"
-			if worker.process(ctx, wrong) || calls != 0 {
-				t.Fatal("origin mismatch")
-			}
-			if !worker.process(ctx, c) || worker.process(ctx, c) || calls != 3 {
-				t.Fatal("generation/cooldown")
-			}
-			ids, err := db.SearchConversationIDs(ctx, "回归验证")
-			if err != nil || len(ids) != 1 || ids[0] != tc.sid {
-				t.Fatal("missing title")
-			}
-		})
+		title string
+		at    int64
+	}{{"旧的标题", now - 10000}, {"旧的标题", now + 1000}, {"新的标题", now + 3000}, {"另一个标题", now + 4000}} {
+		if stored, settled, err := db.StoreLunaTitle(ctx, id, tc.title, tc.at, now+5000); err != nil || stored || !settled {
+			t.Fatalf("grant reused by %q@%d: stored=%v err=%v", tc.title, tc.at, stored, err)
+		}
+	}
+	states, _ := db.TitleStates(ctx, []string{id})
+	if states[id].Generated != "新的标题" || states[id].AttemptMS != now {
+		t.Fatalf("state changed: %+v", states[id])
 	}
 }
 
-func TestConversationTitlesPriority(t *testing.T) {
+func TestLunaGrantRequiresFreshReservation(t *testing.T) {
 	ctx := context.Background()
-	db := newCatchUpTestStore(t).Settings
-	if err := db.SetTitleCaller(ctx, setting.CodexTitles, "test"); err != nil {
+	raw, err := sqliterepo.Open(filepath.Join(t.TempDir(), "titles.sqlite"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	update := func(d time.Duration, title string, want bool) {
-		t.Helper()
-		ok, err := db.UpdateLunaTitle(ctx, testSession, "test", now.Add(d).UnixMilli(), title)
-		if err != nil || ok != want {
-			t.Fatalf("generation %v %v", ok, err)
-		}
+	t.Cleanup(func() { _ = raw.Close() })
+	db := setting.New(raw)
+	now := time.Unix(1_800_000_000, 0).UnixMilli()
+	day := (24 * time.Hour).Milliseconds()
+	// 2. 一天前的留位已过期，不能接收现在的结果。
+	if approve, _, err := db.ReserveLunaTitles(ctx, []string{claudeSession}, now-day, 2); err != nil || len(approve) != 1 {
+		t.Fatal("reserve", err)
 	}
-	edit := func(mode, title string, fixed bool, want int) {
-		t.Helper()
-		n, err := db.EditTitles(ctx, mode, []setting.TitleEdit{{SessionID: testSession, Title: title, Fixed: fixed}})
-		if err != nil || n != want {
-			t.Fatalf("edit %d %v", n, err)
-		}
+	if stored, settled, err := db.StoreLunaTitle(ctx, claudeSession, "过期许可", now, now); err != nil || stored || !settled {
+		t.Fatal("stale reservation accepted", stored, err)
 	}
-	find := func(title string, n int) {
-		t.Helper()
-		ids, err := db.SearchConversationIDs(ctx, title)
-		if err != nil || len(ids) != n {
-			t.Fatalf("unexpected title match %d %v", len(ids), err)
-		}
-	}
-	update(0, "", true)
-	update(0, "首次生成", true)
-	update(30*time.Minute-time.Millisecond, "", false)
-	update(30*time.Minute, "", true)
-	edit("manual", "手动改名", true, 1)
-	update(30*time.Minute, "过期结果", false)
-	edit("import", "覆盖", false, 0)
-	find("手动改名", 1)
-	find("首次生成", 0)
-	edit("auto", "", false, 1)
-	update(time.Hour, "", true)
-	if err := db.SaveConversationTitles(ctx, []setting.ConversationTitle{{SessionID: testSession, Title: "同步原名", UpdatedAtMS: 1}}); err != nil {
+	// 旧版按 Key 授权留下的 AttemptMS 只保留冷却作用，不是网关许可。
+	legacy := `{"Manual":"","Pinned":"","Generated":"","AttemptMS":` + strconv.FormatInt(now-1000, 10) + `}`
+	if _, err := raw.ExecContext(ctx, "insert into settings(key,value,updated_at_ms) values(?,?,1)", "conversation-state:"+testSession, legacy); err != nil {
 		t.Fatal(err)
 	}
-	update(time.Hour, "迟到结果", false)
-	update(2*time.Hour, "", false)
-	edit("pin", "", true, 1)
-	if err := db.SaveConversationTitles(ctx, []setting.ConversationTitle{{SessionID: testSession, Title: "最新同步", UpdatedAtMS: 2}}); err != nil {
-		t.Fatal(err)
+	if stored, _, err := db.StoreLunaTitle(ctx, testSession, "旧授权", now, now); err != nil || stored {
+		t.Fatal("legacy AttemptMS treated as grant")
 	}
-	find("同步原名", 1)
-	find("最新同步", 0)
-	edit("pin", "", false, 1)
-	find("最新同步", 1)
+	if approve, skip, err := db.ReserveLunaTitles(ctx, []string{testSession}, now, 2); err != nil || len(approve) != 0 || len(skip) != 1 {
+		t.Fatal("legacy cooldown ignored", approve, skip, err)
+	}
+	// 生成时间必须在本次留位之后、批准加生成时限之内；稍晚收到仍可接收。
+	fresh := "codex:00000000-0000-4000-8000-000000000003"
+	if approve, _, err := db.ReserveLunaTitles(ctx, []string{fresh}, now, 2); err != nil || len(approve) != 1 {
+		t.Fatal("reserve fresh", err)
+	}
+	for _, at := range []int64{now - 1, now + setting.LunaGrantWindow.Milliseconds() + 1} {
+		if stored, _, _ := db.StoreLunaTitle(ctx, fresh, "时间越界", at, now+1000); stored {
+			t.Fatalf("out-of-window generation at %d accepted", at)
+		}
+	}
+	// 越界结果不消耗许可；时限内生成、几分钟后才收到的结果仍可接收（模拟 CPAMP 重启后的新 worker）。
+	late := now + 10*time.Minute.Milliseconds()
+	if stored, settled, err := db.StoreLunaTitle(ctx, fresh, "稍晚收到", now+2000, late); err != nil || !stored || !settled {
+		t.Fatal("valid late delivery rejected", stored, err)
+	}
 }
 
-const claudeSession = "claude:abcdef01-0123-4567-8abc-123456789abc"
-const claudePrefix = "X-Claude-Code-Session-Id: ABCDEF01-0123-4567-8abc-123456789abc\n=== REQUEST BODY ===\n"
-
-func TestClaudeTitleInputBoundary(t *testing.T) {
-	for _, tc := range []struct{ input, want string }{
-		{`"梳理联调日志 alice@example.org"`, "梳理联调日志"},
-		{`[{"type":"text","text":"生成监控报表"},{"type":"text","text":"<system-reminder>hidden</system-reminder>"}]`, "生成监控报表"},
-		{`[{"type":"tool_result","content":"secret"}]`, "最初用户消息"},
-		{`[{"type":"image","source":"secret"}]`, ""},
-		{`[{"type":"text","text":"API key: sk-never"}]`, ""},
-		{`"你好"`, ""},
-		{`"<command-name>/login</command-name>"`, ""},
+func TestManagementBasePolicy(t *testing.T) {
+	for base, want := range map[string]bool{
+		"https://cpa.example.com:18317": true,
+		"http://127.0.0.1:18317":        true,
+		"http://[::1]:18317":            true,
+		"http://10.1.1.201:18417":       true,
+		"http://192.168.1.2:8317":       true,
+		"http://cpa.example.com:18317":  false,
+		"http://8.8.8.8:18317":          false,
+		"http://localhost:18317":        false,
+		"https://cpa.example.com/?a=1":  false,
+		"https://cpa.example.com#x":     false,
 	} {
-		body := `{"system":"never","messages":[{"role":"user","content":"最初用户消息"},{"role":"user","content":` + tc.input + `},{"role":"assistant","content":"assistant text"}]}`
-		if got := userExcerpt(strings.NewReader(claudePrefix+body), claudeSession); got != tc.want {
-			t.Errorf("got %q want %q", got, tc.want)
+		if got := validManagementBase(base); got != want {
+			t.Fatalf("validManagementBase(%q) = %v want %v", base, got, want)
 		}
-		for _, h := range []string{prefix, "X-Claude-Code-Session-Id: other\n" + claudePrefix, strings.Replace(claudePrefix, "ABCDEF01", "ABCDEF02", 1)} {
-			if userExcerpt(strings.NewReader(h+body), claudeSession) != "" {
-				t.Fatal("wrong session accepted")
-			}
-		}
-	}
-}
-
-func TestClaudeTitleTransientLog(t *testing.T) {
-	db := newCatchUpTestStore(t).Settings
-	ctx := context.Background()
-	if err := db.SetTitleCaller(ctx, setting.ClaudeTitles, "approved"); err != nil {
-		t.Fatal(err)
-	}
-	w := NewConversationTitles(db, nil)
-	calls := 0
-	w.client.Transport = titleTransport(func(r *http.Request) (*http.Response, error) {
-		calls++
-		code, body := 503, ""
-		if calls == 2 {
-			code, body = 200, claudePrefix+`{"messages":[{"role":"user","content":"整理回归用例"}]}`
-		}
-		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
-	})
-	if got := w.excerpt(ctx, "https://test.invalid/log", "management", titleCandidate{session: claudeSession, caller: "approved"}); got != "整理回归用例" || calls != 2 {
-		t.Fatal("transient log read")
 	}
 }

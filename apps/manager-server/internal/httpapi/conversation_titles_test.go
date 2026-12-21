@@ -2,9 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/testutil"
 	"net/http"
 	"testing"
+
+	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/testutil"
 )
 
 func TestConversationTitlesAuthorizationAndWhitelist(t *testing.T) {
@@ -15,39 +16,32 @@ func TestConversationTitlesAuthorizationAndWhitelist(t *testing.T) {
 	testutil.RequireStatus(t, testutil.Request(t, h, http.MethodPut, "/usage-service/conversation-titles", `{"items":[],"prompt":"must reject"}`, testutil.AdminKey), http.StatusBadRequest)
 }
 
-func TestConversationTitlesPolicy(t *testing.T) {
+// 旧的按调用方 Key 授权 Luna 的面板接口已退役：不保存、不回报为已启用。
+func TestConversationTitlesLegacyLunaRetired(t *testing.T) {
 	h := newTestHandler(t, "", false)
 	const path = "/usage-service/conversation-titles"
 	for _, method := range []string{"GET", "POST"} {
 		testutil.RequireStatus(t, testutil.Request(t, h, method, path, "", ""), 401)
 	}
-	for _, body := range []string{`{"mode":"luna","caller_hash":"bad"}`, `{"mode":"luna"}`, `{"mode":"manual","items":[]}`, `{"mode":"import","prompt":"no"}`} {
-		testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, body, testutil.AdminKey), 400)
-	}
-	for _, hash := range []string{"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", ""} {
-		testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, `{"mode":"luna","caller_hash":"`+hash+`"}`, testutil.AdminKey), 200)
-		testutil.RequireStatus(t, testutil.Request(t, h, "GET", path, "", testutil.AdminKey), 200)
-	}
-}
-
-func TestClaudeTitlePolicyIndependent(t *testing.T) {
-	h := newTestHandler(t, "", false)
-	const path = "/usage-service/conversation-titles"
-	const caller = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	for _, tc := range []struct {
-		mode, hash    string
-		codex, claude bool
-	}{
-		{"luna", caller, true, false}, {"claude-luna", caller, true, true}, {"claude-luna", "", true, false}, {"luna", "", false, false},
-	} {
-		testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, `{"mode":"`+tc.mode+`","caller_hash":"`+tc.hash+`"}`, testutil.AdminKey), 200)
-		res := testutil.Request(t, h, "GET", path, "", testutil.AdminKey)
-		var status map[string]bool
-		if json.Unmarshal(res.Body.Bytes(), &status) != nil || len(status) != 2 || status["luna_enabled"] != tc.codex || status["claude_luna_enabled"] != tc.claude {
-			t.Fatal("policy isolation")
+	const caller = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for _, mode := range []string{"luna", "claude-luna"} {
+		for _, hash := range []string{caller, ""} {
+			testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, `{"mode":"`+mode+`","caller_hash":"`+hash+`"}`, testutil.AdminKey), 410)
 		}
 	}
-	testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, `{"mode":"claude-luna","caller_hash":"bad"}`, testutil.AdminKey), 400)
-	const edit = `{"mode":"manual","items":[{"session_id":"claude:abcdef01-0123-4567-8abc-123456789abc","title":"人工名称","fixed":true}]}`
-	testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, edit, testutil.AdminKey), 200)
+	res := testutil.Request(t, h, "GET", path, "", testutil.AdminKey)
+	testutil.RequireStatus(t, res, 200)
+	var status map[string]any
+	if json.Unmarshal(res.Body.Bytes(), &status) != nil || status["luna_source"] != "core" || status["luna_enabled"] != false || status["claude_luna_enabled"] != false {
+		t.Fatalf("legacy status %v", status)
+	}
+	for _, body := range []string{`{"mode":"manual","items":[]}`, `{"mode":"import","prompt":"no"}`} {
+		testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, body, testutil.AdminKey), 400)
+	}
+	for _, edit := range []string{
+		`{"mode":"manual","items":[{"session_id":"claude:abcdef01-0123-4567-8abc-123456789abc","title":"人工名称","fixed":true}]}`,
+		`{"mode":"auto","items":[{"session_id":"claude:abcdef01-0123-4567-8abc-123456789abc","title":"","fixed":false}]}`,
+	} {
+		testutil.RequireStatus(t, testutil.Request(t, h, "POST", path, edit, testutil.AdminKey), 200)
+	}
 }
