@@ -577,7 +577,7 @@ func maxInt64(left, right int64) int64 {
 // CCBridge supplies a tagged digest of the authenticated caller instead of
 // the credential. Only unwrap the exact source/alias contract, on both paths.
 func usageCallerHash(label, source, alias string) string {
-	if source == "compute-cheap" && alias != "" {
+	if (source == "compute-cheap" || source == "private-route") && alias != "" {
 		if digest, ok := strings.CutPrefix(label, "ccbridge:"+alias+":sha256:"); ok && len(digest) == 2*sha256.Size {
 			if _, err := hex.DecodeString(digest); err == nil {
 				return strings.ToLower(digest)
