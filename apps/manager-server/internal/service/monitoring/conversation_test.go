@@ -151,13 +151,11 @@ func TestConversationTitleSourcesSurvivePin(t *testing.T) {
 		}
 	}
 	check("", "", false)
-	if err := db.Settings.SetTitleCaller(ctx, setting.CodexTitles, "test"); err != nil {
-		t.Fatal(err)
+	if approve, _, err := db.Settings.ReserveLunaTitles(ctx, []string{id}, 1000, 2); err != nil || len(approve) != 1 {
+		t.Fatal("reserve", err)
 	}
-	for _, name := range []string{"", "生成名"} {
-		if ok, err := db.Settings.UpdateLunaTitle(ctx, id, "test", 1000, name); err != nil || !ok {
-			t.Fatal("generate", err)
-		}
+	if stored, _, err := db.Settings.StoreLunaTitle(ctx, id, "生成名", 1000, 1000); err != nil || !stored {
+		t.Fatal("generate", err)
 	}
 	check("生成名", "luna", false)
 	edit("pin", "", true)
