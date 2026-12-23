@@ -2402,6 +2402,7 @@
     "newest": "最新"
   },
   "monitoring": {
+    "cost_unpriced": "未定價",
     "ultrafast_outbound": "送出 Ultrafast",
     "ultrafast_outbound_hint": "CPA 已向上游送出 service_tier=ultrafast。",
     "eyebrow": "Runtime Overview",

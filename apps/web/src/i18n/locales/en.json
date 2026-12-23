@@ -2402,6 +2402,7 @@
     "newest": "Latest"
   },
   "monitoring": {
+    "cost_unpriced": "Unpriced",
     "ultrafast_outbound": "Outbound Ultrafast",
     "ultrafast_outbound_hint": "CPA sent this request upstream with service_tier=ultrafast.",
     "eyebrow": "Runtime Overview",

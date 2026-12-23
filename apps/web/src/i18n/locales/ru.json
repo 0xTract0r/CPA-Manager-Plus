@@ -2402,6 +2402,7 @@
     "newest": "Новые"
   },
   "monitoring": {
+    "cost_unpriced": "Нет цены",
     "ultrafast_outbound": "Отправлено: Ultrafast",
     "ultrafast_outbound_hint": "CPA передал запрос с service_tier=ultrafast.",
     "eyebrow": "Обзор работы",
