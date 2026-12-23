@@ -1,4 +1,4 @@
-import { TitleLine, TitleActions } from './ConversationTitle';
+import { TitleEditor, TitleImport, TitleLine } from './ConversationTitle';
 import type { TitleUpdate } from '@/services/api/usageService';
 import { RequestTracePanel } from '@/features/performance/RequestTracePanel';
 import {
@@ -16,8 +16,10 @@ import {
 import { createPortal } from 'react-dom';
 import type { TFunction } from 'i18next';
 import { Button } from '@/components/ui/Button';
+import { DropdownMenu } from '@/components/ui/DropdownMenu';
 import { AccountEmailReveal } from '@/components/ui/AccountIdentity';
 import {
+  IconArrowUpFromLine,
   IconChartLine,
   IconChevronDown,
   IconCopy,
@@ -117,6 +119,7 @@ export type RealtimeEventsPanelActionsProps = {
   accountDisplayMode: AccountDisplayMode;
   /** 当前已加载/筛选的事件行（buildRealtimeLogRows 的结果，1:1 对应事件），供客户端 CSV/JSON 导出。 */
   exportRows: MonitoringEventRow[];
+  onSaveTitles?: RealtimeEventsPanelProps['onSaveTitles'];
   hasPrices: boolean;
   t: TFunction;
   onToggleFailedOnly: () => void;
@@ -1854,6 +1857,38 @@ function LowCacheHitRateFilterControl({
   );
 }
 
+const isCompactLayout = () =>
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('density_preview') !== 'classic';
+
+function TitleImportButton({
+  rows,
+  save,
+  label,
+}: {
+  rows: MonitoringEventRow[];
+  save: NonNullable<RealtimeEventsPanelProps['onSaveTitles']>;
+  label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <IconArrowUpFromLine size={14} aria-hidden="true" />
+        {label}
+      </Button>
+      {open && <TitleImport rows={rows} save={save} close={close} />}
+    </>
+  );
+}
+
 export function RealtimeEventsPanelActions({
   rowCount,
   scopedFailureCount,
@@ -1862,6 +1897,7 @@ export function RealtimeEventsPanelActions({
   lowCacheHitRateThreshold,
   accountDisplayMode,
   exportRows,
+  onSaveTitles,
   hasPrices,
   t,
   onToggleFailedOnly,
@@ -1957,24 +1993,30 @@ export function RealtimeEventsPanelActions({
         onToggleActive={onToggleLowCacheHitRateOnly}
         onThresholdChange={onLowCacheHitRateThresholdChange}
       />
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={() => handleExport('csv')}
+      {isCompactLayout() && accountDisplayMode === 'full' && onSaveTitles && (
+        <TitleImportButton
+          rows={exportRows}
+          save={onSaveTitles}
+          label={t('monitoring.name_import')}
+        />
+      )}
+      <DropdownMenu
+        ariaLabel={t('usage_analytics.export')}
+        triggerClassName="btn btn-secondary btn-sm"
+        menuClassName={styles.realtimeExportMenu}
+        triggerIcon={<IconDownload size={14} aria-hidden="true" />}
+        triggerLabel={
+          <>
+            {t('usage_analytics.export')}
+            <IconChevronDown size={13} aria-hidden="true" />
+          </>
+        }
         disabled={exportDisabled}
-      >
-        <IconDownload size={14} aria-hidden="true" />
-        {t('usage_stats.export_csv')}
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={() => handleExport('json')}
-        disabled={exportDisabled}
-      >
-        <IconDownload size={14} aria-hidden="true" />
-        {t('usage_stats.export_json')}
-      </Button>
+        items={[
+          { key: 'csv', label: t('usage_stats.export_csv'), onClick: () => handleExport('csv') },
+          { key: 'json', label: t('usage_stats.export_json'), onClick: () => handleExport('json') },
+        ]}
+      />
     </div>
   );
 }
@@ -2015,9 +2057,7 @@ export function RealtimeEventsPanel({
   const canEditTitles = accountDisplayMode === 'full' && onSaveTitles;
 
   const tooltipIdPrefix = useId();
-  const compactLayout =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('density_preview') !== 'classic';
+  const compactLayout = isCompactLayout();
   const columnCount = compactLayout ? 12 : 13;
   const showNotification = useNotificationStore((state) => state.showNotification);
   // 「查看原始请求」：以行的 core request_id 打开页内查看器 RequestLogViewer，
@@ -2099,6 +2139,7 @@ export function RealtimeEventsPanel({
       lowCacheHitRateThreshold={lowCacheHitRateThreshold}
       accountDisplayMode={accountDisplayMode}
       exportRows={rows}
+      onSaveTitles={onSaveTitles}
       hasPrices={hasPrices}
       t={t}
       onToggleFailedOnly={onToggleFailedOnly}
@@ -2124,14 +2165,14 @@ export function RealtimeEventsPanel({
           embedded 模式下 MonitoringCenterPage 在页面级 masthead 渲染 RealtimeEventsPanelActions；
           非 embedded 模式(下方 MonitoringPanel)通过 `extra={actions}` 渲染同一份工具条。
           content 内不再单独放工具条，避免与 masthead 重复。 */}
-      {compactLayout && (canEditTitles ? (
-        <TitleActions rows={rows} save={canEditTitles} hint={t('monitoring.name_hint')}
-          editor={editor} onClose={closeEditor} />
-      ) : <div className={styles.realtimeScrollHint}>{t('monitoring.realtime_scroll_hint')}</div>)}
+      {compactLayout && canEditTitles && editor && (
+        <TitleEditor row={editor} save={canEditTitles} close={closeEditor} />
+      )}
       <div
         className={`${styles.tableWrapper} ${compactLayout ? styles.realtimeCompactScroll : ''}`}
         role={compactLayout ? 'region' : undefined}
         aria-label={compactLayout ? t('monitoring.log_rows') : undefined}
+        aria-description={compactLayout ? t('monitoring.realtime_scroll_hint') : undefined}
         tabIndex={compactLayout ? 0 : undefined}
       >
         <table
@@ -2302,7 +2343,7 @@ export function RealtimeEventsPanel({
                     text={text}
                     className={styles.realtimeConversationName}
                     tooltipId={`${tooltipIdPrefix}-conversation-tooltip-${row.id}`}
-                    tooltipLines={[text]}
+                    tooltipLines={[text, t('monitoring.name_filter')]}
                     ariaLabel={text + ' · ' + t('monitoring.name_filter')}
                     onSelect={() => { if (row.sessionId) onSelectConversation?.(row.sessionId, text); }}
                     testId="realtime-conversation-title"

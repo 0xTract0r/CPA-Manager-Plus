@@ -115,6 +115,8 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.realtime_output_speed_hint': 'Output tokens per second including wait time.',
     'monitoring.realtime_compact_usage_hint': 'Input misses, cache hits and output.',
     'performance.traceTitle': 'Request trace and streaming',
+    'monitoring.name_import': 'Import titles',
+    'usage_analytics.export': 'Export',
     'usage_stats.export_csv': 'Export CSV',
     'usage_stats.export_json': 'Export JSON',
   };
@@ -251,6 +253,7 @@ const renderActions = (
       lowCacheHitRateThreshold={0.3}
       accountDisplayMode={overrides.accountDisplayMode ?? 'masked'}
       exportRows={overrides.exportRows ?? [baseRow()]}
+      onSaveTitles={noop}
       hasPrices={overrides.hasPrices ?? false}
       t={t}
       onToggleFailedOnly={noop}
@@ -1162,21 +1165,27 @@ describe('RealtimeEventsPanel', () => {
     expect(lowCacheIdx).toBeGreaterThan(failedIdx);
   });
 
-  it('renders enabled CSV/JSON export buttons in the actions toolbar when rows are loaded', () => {
+  it('offers a single export menu and disables it without loaded rows', () => {
     const markup = renderActions();
-
-    expect(markup).toContain('Export CSV');
-    expect(markup).toContain('Export JSON');
-    // 有数据时导出按钮不应被禁用。
+    expect(markup).toMatch(/<button[^>]+aria-haspopup="menu"[^>]+aria-label="Export"/);
+    expect(markup).not.toContain('Export CSV');
+    expect(markup).not.toContain('Export JSON');
     expect(markup).not.toContain('disabled=""');
+    expect(renderActions({ exportRows: [] })).toMatch(/<button[^>]+aria-label="Export"[^>]+disabled/);
   });
 
-  it('disables the export buttons when there are no loaded event rows', () => {
-    const markup = renderActions({ exportRows: [] });
-
-    expect(markup).toContain('Export CSV');
-    expect(markup).toContain('Export JSON');
-    expect(markup).toContain('disabled=""');
+  it('keeps import beside export only for the unmasked compact toolbar', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const markup = renderActions({ accountDisplayMode: 'full' });
+      expect(markup).toContain('Import titles');
+      expect(markup.indexOf('Import titles')).toBeLessThan(markup.indexOf('aria-label="Export"'));
+      expect(renderActions()).not.toContain('Import titles');
+      vi.stubGlobal('window', { location: { search: '?density_preview=classic' } });
+      expect(renderActions({ accountDisplayMode: 'full' })).not.toContain('Import titles');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('filters displayed rows to low cache hit rate when the chip is active', () => {

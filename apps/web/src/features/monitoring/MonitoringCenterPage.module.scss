@@ -1461,6 +1461,22 @@
   max-width: 100%;
 }
 
+// 菜单触发器默认是胶囊按钮，实时工具栏中与相邻的小号导入按钮对齐。
+.realtimeHeaderActions > :global(.btn[aria-haspopup='menu']) {
+  border-radius: var(--app-radius-md);
+  padding-inline: 12px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+// 菜单由 portal 渲染，使用实色底板，避免列表文字透出。
+.realtimeExportMenu {
+  --bg-primary: var(--app-surface-strong);
+  --surface-subtle-hover: var(--app-accent-soft);
+}
+
 .inlineMetrics > span {
   display: inline-flex;
   align-items: center;
@@ -3686,13 +3702,6 @@
   .realtimeRequestActions {
     align-self: center;
   }
-}
-
-.realtimeScrollHint {
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--monitor-muted);
-  margin-bottom: 5px;
 }
 
 // 首屏保留常用操作、统计范围和核心指标。明细与高级筛选按需展开。
