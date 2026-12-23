@@ -1461,6 +1461,22 @@
   max-width: 100%;
 }
 
+// 菜单触发器默认是胶囊按钮，实时工具栏中与相邻的小号导入按钮对齐。
+.realtimeHeaderActions > :global(.btn[aria-haspopup='menu']) {
+  border-radius: var(--app-radius-md);
+  padding-inline: 12px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+// 菜单由 portal 渲染，使用实色底板，避免列表文字透出。
+.realtimeExportMenu {
+  --bg-primary: var(--app-surface-strong);
+  --surface-subtle-hover: var(--app-accent-soft);
+}
+
 .inlineMetrics > span {
   display: inline-flex;
   align-items: center;
@@ -1925,7 +1941,7 @@
 // 语义上这只是信息提示（非失败态），不复用 .realtimeFailureTooltip 的红色描边。
 .realtimeModelTooltip {
   // 数值详情使用不透明底色，避免玻璃主题下底层请求的数字透出。
-  --monitor-surface-elevated: var(--surface-subtle);
+  --monitor-surface-elevated: var(--app-surface-strong);
   --monitor-ink: var(--text-primary);
   --monitor-muted: var(--text-secondary);
   --monitor-line: var(--border-color);
@@ -3299,11 +3315,58 @@
   --realtime-col-reasoning: 88px;
   --realtime-col-recent: 62px;
   --realtime-col-status: 102px;
-  --realtime-col-tps: 78px;
-  --realtime-col-latency: 112px;
+  --realtime-col-latency: 124px;
   --realtime-col-success: 66px;
   --realtime-col-calls: 56px;
-  --realtime-col-usage: 144px;
+  --realtime-usage-width: 210px;
+  // 手机横滚到用量时，在固定时间列旁边仍能一次看完 I、C、O。
+  --realtime-col-usage: clamp(162px, 100cqw - var(--realtime-col-time), var(--realtime-usage-width));
+  --metric-hit: #006681;
+  --metric-miss: #a14109;
+  --metric-output: #6942ad;
+  --metric-fast: #006348;
+  --metric-warm: #845000;
+  --metric-slow: #ae3026;
+  --metric-total: var(--metric-hit);
+  --metric-speed: var(--metric-miss);
+
+  // 羊毛纸的细刻度和状态点用亮色，文字用同色系深色，避免小字号对比不足。
+  :global([data-theme='wool']) & {
+    --monitor-green: #007551;
+    --monitor-amber: #945617;
+    --monitor-red: #ae3a32;
+    --metric-miss: #b14420;
+    --metric-hit: #007278;
+    --metric-output: #844daa;
+    --metric-fast: #006e52;
+    --metric-warm: #83500d;
+    --metric-slow: var(--monitor-red);
+    --metric-speed: #a44f14;
+
+    .tokenRuler {
+      .tokenMiss { background: #d5633a; }
+      .tokenHit { background: #19938e; }
+      .tokenOutput { background: #9b6bcc; }
+    }
+
+    .patternSuccess, .realtimeRequestStatusGood::before { background: #15956c; }
+    .patternFailed, .realtimeRequestStatusBad::before { background: var(--color-danger); }
+
+    .timingCell {
+      .goodText { background: #d0efde; }
+      .warnText { background: #ffe8b8; }
+      .badText { background: #ffddd5; }
+    }
+  }
+
+  :global([data-theme='dark']) & {
+    --metric-hit: #43cff6;
+    --metric-miss: #ff9f54;
+    --metric-output: #ba9aff;
+    --metric-fast: #40e5ae;
+    --metric-warm: #ffc552;
+    --metric-slow: #ff938b;
+  }
   --realtime-col-cache: 76px;
   --realtime-col-cost: 66px;
   --realtime-source-width: 180px;
@@ -3313,17 +3376,15 @@
     --realtime-source-width: 190px;
     --realtime-col-reasoning: 136px;
     --realtime-col-status: 132px;
-    --realtime-col-tps: 120px;
-    --realtime-col-latency: 124px;
+    --realtime-col-latency: 136px;
     --realtime-col-success: 118px;
-    --realtime-col-usage: 168px;
+    --realtime-usage-width: 222px;
     --realtime-col-cache: 96px;
   }
 
   &:lang(ru) {
     --realtime-col-reasoning: 164px;
     --realtime-col-recent: 68px;
-    --realtime-col-tps: 152px;
     --realtime-col-calls: 68px;
     --realtime-col-cache: 78px;
   }
@@ -3361,12 +3422,12 @@
   --realtime-compact-fixed: calc(
     var(--realtime-col-time) + var(--realtime-col-model) + var(--realtime-col-reasoning) +
       var(--realtime-col-recent) + var(--realtime-col-status) + var(--realtime-col-success) +
-      var(--realtime-col-calls) + var(--realtime-col-tps) + var(--realtime-col-latency) +
+      var(--realtime-col-calls) + var(--realtime-col-latency) +
       var(--realtime-col-usage) + var(--realtime-col-cache) + var(--realtime-col-cost)
   );
-  // 优先将模型列从 132px 扩至 244px（本地快照长模型名宽 232px），再由含模型在内的九列均分余量。
+  // 优先将模型列从 132px 扩至 244px（本地快照长模型名宽 232px），再由含模型在内的八列均分余量。
   --realtime-compact-share: calc(
-    max(0px, 100cqw - var(--realtime-compact-fixed) - var(--realtime-source-base) - 112px) / 9
+    max(0px, 100cqw - var(--realtime-compact-fixed) - var(--realtime-source-base) - 112px) / 8
   );
   min-width: calc(var(--realtime-compact-fixed) + var(--realtime-source-base));
   width: 100%;
@@ -3379,13 +3440,12 @@
     4: reasoning,
     5: recent,
     6: status,
-    7: tps,
-    8: latency,
-    9: success,
-    10: calls,
-    11: usage,
-    12: cache,
-    13: cost
+    7: success,
+    8: calls,
+    9: latency,
+    10: usage,
+    11: cache,
+    12: cost
   ) {
     col:nth-child(#{$index}) {
       @if $column == source {
@@ -3492,18 +3552,26 @@
     }
   }
 
-  thead th:nth-child(11),
-  tbody td:nth-child(11) {
-    padding-inline: 4px;
+  .tokenHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    text-transform: none;
+    font-weight: 500;
+    white-space: nowrap;
+
+    > :first-child { font-weight: 700; }
   }
 
-  .realtimeCompactUsage {
-    cursor: help;
+  .tokenMiss { color: var(--metric-miss); }
+  .tokenHit { color: var(--metric-hit); }
+  .tokenOutput { color: var(--metric-output); }
 
-    > span:first-child {
-      font-size: 12px;
-      line-height: 18px;
-    }
+  .realtimeCompactUsage {
+    gap: 4px;
+    cursor: help;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 
     &:focus-visible {
       outline: 2px solid var(--monitor-accent);
@@ -3512,22 +3580,63 @@
     }
   }
 
-  .realtimeCompactFlow {
+  .tokenValues, .tokenTotals {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .tokenValues {
+    font-weight: 500;
+
+    b { margin-right: 4px; }
+    &::before, &::after {
+      content: '';
+      height: 10px;
+      width: 1px;
+      background: var(--monitor-line-strong);
+    }
+    > :first-child { order: -1; }
+    > :last-child { order: 1; }
+  }
+
+  // 每 3px 一格、每 8 格一根长线。非零小项至少显示一格，空项不占位。
+  .tokenRuler {
+    display: flex;
+    height: 12px;
+    mask:
+      repeating-linear-gradient(90deg, #000 0 1.25px, transparent 1.25px 3px) bottom / 100% 10px no-repeat,
+      repeating-linear-gradient(90deg, #000 0 1.25px, transparent 1.25px 24px);
+
+    > span {
+      flex-basis: 0;
+      min-width: 3px;
+      background: currentColor;
+    }
+  }
+
+  .tokenTotals {
     font-size: 11px;
     line-height: 15px;
     color: var(--monitor-muted);
-    white-space: nowrap;
+  }
 
-    // 输入与命中、输出与未中纵向对齐。长数值优先占用分隔符两侧的留白。
-    > span {
-      flex: 1;
-      min-width: max-content;
+  @container realtime-logs (max-width: 306px) {
+    thead th:nth-child(10), tbody td:nth-child(10) { padding-inline: 3px; }
+    .tokenValues {
+      font-size: clamp(10.5px, 4cqw, 12px);
+      b { margin-right: 2px; }
     }
+    .tokenHeader {
+      font-size: clamp(10px, 3.9cqw, 11px);
+      .tableHeaderWithInfo { gap: 2px; }
+    }
+  }
 
-    > span[aria-hidden] {
-      flex: 0 1 10px;
-      text-align: center;
+  @container realtime-logs (max-width: 292px) {
+    // 英俄文标签较长，保留三个释义与说明按钮。
+    &:lang(en), &:lang(ru) {
+      .tokenHeader .tableHeaderWithInfo > span:first-child { display: none; }
     }
   }
 }
@@ -3593,20 +3702,6 @@
   .realtimeRequestActions {
     align-self: center;
   }
-
-  .realtimeSpeedUnit {
-    font-size: 10px;
-    font-weight: 400;
-    color: var(--monitor-muted);
-    white-space: nowrap;
-  }
-}
-
-.realtimeScrollHint {
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--monitor-muted);
-  margin-bottom: 5px;
 }
 
 // 首屏保留常用操作、统计范围和核心指标。明细与高级筛选按需展开。
@@ -3678,32 +3773,36 @@
   }
 }
 
-// 上段为首响应，下段为总耗时。色条和行标签共享网格，缺测不占用成功色。
+// 实时紧凑表保持三行等高。只有首响应底色表达快慢，其他颜色区分指标。
 .timingCell {
   display: inline-grid;
-  min-width: min(100%, 98px);
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 1px;
+  min-width: min(100%, 104px);
   vertical-align: middle;
   font-size: 12px;
+  text-align: left;
   font-variant-numeric: tabular-nums;
   line-height: 18px;
-}
-.timingLine {
-  display: grid;
-  grid-template-columns: 4px auto 1fr;
-  gap: 6px;
-  color: var(--monitor-muted);
-  text-align: left;
   white-space: nowrap;
-  b { text-align: right; color: var(--monitor-ink); font-weight: 600; }
-  &:first-child .timingSegment { border-radius: 3px 3px 0 0; margin-bottom: 1px; }
-  &:last-child .timingSegment { border-radius: 0 0 3px 3px; }
-}
-.timingSegment {
-  background: var(--monitor-line-strong);
-  &.goodText { background: var(--monitor-green); }
-  // 部分主题的 --warning-color 与 error-color 相同，此处需要可分辨的三档。
-  &.warnText { background: var(--color-warning); }
-  &.badText { background: var(--monitor-red); }
+  color: var(--monitor-muted);
+
+  b {
+    justify-self: end;
+    padding-inline: 5px;
+    font-weight: 600;
+    border-radius: 5px;
+  }
+  .goodText { color: var(--metric-fast); }
+  .warnText { color: var(--metric-warm); }
+  .badText { color: var(--metric-slow); }
+  .goodText, .warnText, .badText {
+    background: color-mix(in srgb, currentColor 11%, transparent);
+  }
+  .timingTotal { color: var(--metric-total); }
+  .timingSpeed { color: var(--metric-speed); }
 }
 
 @container monitoring-page (max-width: 1050px) {

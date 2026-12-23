@@ -53,7 +53,8 @@ export function TitleLine({
         data-mode={source}
         data-fixed={!!row.conversationFixed}
         aria-label={label}
-        title={label}
+        aria-description={t('monitoring.name_hint')}
+        title={label + '\n' + t('monitoring.name_hint')}
         onClick={edit}
       >
         {row.conversationFixed && (
@@ -244,32 +245,5 @@ export function TitleImport({ rows, save, close }: Props & { rows: MonitoringEve
         <span role="status">{status}</span>
       </div>
     </Modal>
-  );
-}
-
-export function TitleActions({
-  rows,
-  save,
-  hint,
-  editor,
-  onClose,
-}: {
-  rows: MonitoringEventRow[];
-  save: Save;
-  hint: string;
-  editor: MonitoringEventRow | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={styles.banner}>
-      <span>{hint}</span>
-      <button type="button" onClick={() => setOpen(true)}>
-        {t('monitoring.name_import')}
-      </button>
-      {open && <TitleImport rows={rows} save={save} close={() => setOpen(false)} />}
-      {editor && <TitleEditor row={editor} save={save} close={onClose} />}
-    </div>
   );
 }
