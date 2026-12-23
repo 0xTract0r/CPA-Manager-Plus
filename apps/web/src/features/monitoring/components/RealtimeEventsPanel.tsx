@@ -317,11 +317,15 @@ const buildRealtimeApiKeyDisplay = (row: MonitoringEventRow, t: TFunction) => {
   };
 };
 
-const formatTokensPerSecond = (value: number | null | undefined, locale: string) => {
+const formatTokensPerSecond = (
+  value: number | null | undefined,
+  locale: string,
+  compact = false
+) => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '--';
 
   const absValue = Math.abs(value);
-  const maximumFractionDigits = absValue < 1 ? 2 : absValue < 10 ? 1 : 0;
+  const maximumFractionDigits = absValue < 1 ? 2 : absValue < (compact ? 100 : 10) ? 1 : 0;
   try {
     return new Intl.NumberFormat(locale, {
       maximumFractionDigits,
@@ -366,29 +370,33 @@ const getRealtimeDurationToneClass = (value: number | null | undefined) => {
   return styles.goodText;
 };
 
-// 对照 New API 的 Timing：首响应看等待时长，长输出按吞吐量分档。
-// 色条只指性能，不参与请求成功/失败判定。失败、无效或未采集的指标使用中性色。
+// 首字取实际首响应时间。总耗时保留毫秒精度，TPS 沿用整次请求的平均输出速度。
 function RealtimeTiming({ row, locale, t }: { row: RealtimeLogRow; locale: string; t: TFunction }) {
-  const { ttftMs, latencyMs, outputTokens, tokensPerSecond } = row;
-  const durationTone = (ms: number | null | undefined, warn: number, slow: number) => {
-    if (row.failed || !ms || ms < 0 || !Number.isFinite(ms)) return '';
-    return ms < warn ? styles.goodText : ms < slow ? styles.warnText : styles.badText;
+  const { ttftMs, latencyMs, tokensPerSecond, failed } = row;
+  const seconds = (ms: number | null) =>
+    ms && ms > 0 && Number.isFinite(ms)
+      ? `${(ms / 1000).toLocaleString(locale, {
+          minimumFractionDigits: 3,
+          maximumFractionDigits: 3,
+          useGrouping: false,
+        })} s`
+      : '--';
+  const first = seconds(ttftMs);
+  const total = seconds(latencyMs);
+  const speed = formatTokensPerSecond(tokensPerSecond, locale, true);
+  const firstTone = () => {
+    if (failed || !ttftMs || ttftMs < 0 || !Number.isFinite(ttftMs)) return undefined;
+    if (ttftMs < 5000) return styles.goodText;
+    return ttftMs < 10000 ? styles.warnText : styles.badText;
   };
-  const firstTone = durationTone(ttftMs, 5000, 10000);
-  const totalTone = !row.failed && outputTokens >= 100 && tokensPerSecond !== null && tokensPerSecond > 0
-    ? tokensPerSecond >= 30 ? styles.goodText : tokensPerSecond >= 15 ? styles.warnText : styles.badText
-    : durationTone(latencyMs, 10000, 30000);
-  const metric = (label: string, ms: number | null | undefined, tone: string) => (
-    <span className={styles.timingLine}>
-      <span className={`${styles.timingSegment} ${tone}`} aria-hidden="true" />
-      <span>{label}</span>
-      <b>{ms && ms > 0 ? formatRealtimeCompactDuration(ms, locale) : '--'}</b>
-    </span>
-  );
   return (
     <div className={styles.timingCell} data-testid="realtime-timing">
-      {metric(t('monitoring.realtime_first_response_short'), ttftMs, firstTone)}
-      {metric(t('monitoring.elapsed_short'), latencyMs, totalTone)}
+      <span>{t('monitoring.ttft_short')}</span>
+      <b className={firstTone()}>{first}</b>
+      <span>{t('monitoring.realtime_total_duration')}</span>
+      <b className={!failed && total !== '--' ? styles.timingTotal : undefined}>{total}</b>
+      <span>{t('monitoring.column_output_tps')}</span>
+      <b className={!failed && speed !== '--' ? styles.timingSpeed : undefined}>{speed}</b>
     </div>
   );
 }
@@ -1412,21 +1420,29 @@ function RealtimeCompactSourceCell({
 function RealtimeCompactUsageCell({
   row,
   t,
+  locale,
   tooltipId,
 }: {
   row: MonitoringEventRow;
   t: TFunction;
+  locale: string;
   tooltipId: string;
 }) {
-  const number = (value: number) => value.toLocaleString();
+  const number = (value: number) => value.toLocaleString(locale);
   const cache = computeCacheTokenBreakdown(row);
+  // I 和 C 共同构成输入合计。用未舍入的值画刻度，避免将缓存或推理再次计入。
+  const parts = [
+    { key: 'I', value: cache.missTokens, color: styles.tokenMiss },
+    { key: 'C', value: cache.hitTokens, color: styles.tokenHit },
+    { key: 'O', value: row.outputTokens, color: styles.tokenOutput },
+  ];
   const lines = [
     `${t('monitoring.realtime_total_tokens_label')}: ${number(row.totalTokens)}`,
     `${t('monitoring.realtime_input_total')}: ${number(cache.inputSideTokens)}`,
     `${t('monitoring.input_tokens')} (${t('monitoring.realtime_raw_value')}): ${number(row.inputTokens)}`,
-    `${t('monitoring.realtime_cache_hit')}: ${number(cache.hitTokens)}`,
-    `${t('monitoring.realtime_cache_miss')}: ${number(cache.missTokens)}`,
-    `${t('monitoring.output_tokens')}: ${number(row.outputTokens)}`,
+    `I · ${t('monitoring.realtime_cache_miss')}: ${number(cache.missTokens)}`,
+    `C · ${t('monitoring.realtime_cache_hit')}: ${number(cache.hitTokens)}`,
+    `O · ${t('monitoring.output_tokens')}: ${number(row.outputTokens)}`,
     `${t('monitoring.reasoning_tokens')}: ${number(row.reasoningTokens)}`,
     `${t('monitoring.cached_tokens_short')}: ${number(row.cachedTokens)}`,
     `${t('monitoring.cache_read_tokens_short')}: ${number(row.cacheReadTokens)}`,
@@ -1475,16 +1491,24 @@ function RealtimeCompactUsageCell({
       onKeyDown={handleKeyDown}
       data-testid="compact-usage"
     >
-      <span>{`${t('monitoring.realtime_total_tokens_label')} ${formatCompactNumber(row.totalTokens)}`}</span>
-      <span className={styles.realtimeCompactFlow}>
-        <span>{`${t('monitoring.input_tokens_short')} ${formatCompactNumber(cache.inputSideTokens)}`}</span>
-        <span aria-hidden="true">·</span>
-        <span>{`${t('monitoring.output_tokens_short')} ${formatCompactNumber(row.outputTokens)}`}</span>
+      <span className={styles.tokenValues} data-testid="realtime-cache-breakdown">
+        {parts.map(({ key, value, color }) => (
+          <span key={key}>
+            <b className={color}>{key}</b>
+            {value >= 100_000 ? formatCompactNumber(value) : number(value)}
+          </span>
+        ))}
       </span>
-      <span className={styles.realtimeCompactFlow} data-testid="realtime-cache-breakdown">
-        <span>{`${t('monitoring.realtime_cache_hit')} ${formatCompactNumber(cache.hitTokens)}`}</span>
-        <span aria-hidden="true">·</span>
-        <span>{`${t('monitoring.realtime_cache_miss')} ${formatCompactNumber(cache.missTokens)}`}</span>
+      {parts.some(({ value }) => value > 0) && (
+        <span className={styles.tokenRuler} aria-hidden="true" data-testid="token-ruler">
+          {parts.map(({ key, value, color }) =>
+            value > 0 ? <span key={key} className={color} style={{ flexGrow: value }} /> : null
+          )}
+        </span>
+      )}
+      <span className={styles.tokenTotals}>
+        <span>{`${t('monitoring.input_tokens_short')} ${formatCompactNumber(cache.inputSideTokens)}`}</span>
+        <span>{`${t('monitoring.realtime_total_tokens_label')} ${formatCompactNumber(row.totalTokens)}`}</span>
       </span>
       {typeof document === 'undefined'
         ? bubble
@@ -1994,6 +2018,7 @@ export function RealtimeEventsPanel({
   const compactLayout =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('density_preview') !== 'classic';
+  const columnCount = compactLayout ? 12 : 13;
   const showNotification = useNotificationStore((state) => state.showNotification);
   // 「查看原始请求」：以行的 core request_id 打开页内查看器 RequestLogViewer，
   // 由查看器命中 GET /request-log-by-id/{id} 取回原始 .log 文本并在网页端直接渲染 + 检索，
@@ -2120,19 +2145,9 @@ export function RealtimeEventsPanel({
             .join(' ')}
         >
           <colgroup>
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
-            <col />
+            {Array.from({ length: columnCount }, (_, index) => (
+              <col key={index} />
+            ))}
           </colgroup>
           <thead>
             <tr>
@@ -2155,22 +2170,19 @@ export function RealtimeEventsPanel({
               </th>
               <th title={t('monitoring.recent_pattern_hint')}>{recentStatusLabel}</th>
               <th>{requestStatusLabel}</th>
-              {!compactLayout && streamHeaders}
-              <th className={styles.realtimeNumericColumn}>
-                {compactLayout ? (
-                  <TableHeaderInfo
-                    label={t('monitoring.column_output_speed')}
-                    info={t('monitoring.realtime_output_speed_hint')}
-                  />
-                ) : (
-                  t('monitoring.column_output_tps')
-                )}
-              </th>
+              {streamHeaders}
+              {!compactLayout && (
+                <th className={styles.realtimeNumericColumn}>{t('monitoring.column_output_tps')}</th>
+              )}
               <th className={styles.realtimeLatencyColumn}>
                 {compactLayout ? (
                   <TableHeaderInfo
                     label={t('monitoring.timing')}
-                    info={[t('monitoring.realtime_first_response_hint'), t('monitoring.timing_hint')].join(' ')}
+                    info={[
+                      t('monitoring.realtime_first_response_hint'),
+                      t('monitoring.timing_hint'),
+                      t('monitoring.realtime_output_speed_hint'),
+                    ].join(' ')}
                   />
                 ) : (
                 <span className={styles.realtimeLatencyHeader}>
@@ -2187,12 +2199,26 @@ export function RealtimeEventsPanel({
                 </span>
                 )}
               </th>
-              {compactLayout && streamHeaders}
               <th>
-                <TableHeaderInfo
-                  label={compactLayout ? `${usageLabel} (Token)` : usageLabel}
-                  info={t('monitoring.realtime_usage_hint')}
-                />
+                {compactLayout ? (
+                  <span className={styles.tokenHeader}>
+                    <TableHeaderInfo
+                      label="Token"
+                      info={t('monitoring.realtime_compact_usage_hint')}
+                    />
+                    <span>
+                      <b className={styles.tokenMiss}>I</b> {t('monitoring.realtime_cache_miss')}
+                    </span>
+                    <span>
+                      <b className={styles.tokenHit}>C</b> {t('monitoring.realtime_cache_hit')}
+                    </span>
+                    <span>
+                      <b className={styles.tokenOutput}>O</b> {t('monitoring.output_tokens_short')}
+                    </span>
+                  </span>
+                ) : (
+                  <TableHeaderInfo label={usageLabel} info={t('monitoring.realtime_usage_hint')} />
+                )}
               </th>
               {/* 缓存命中率紧跟"本次用量"列：命中率由该列 token 派生，相邻语义最贴近。 */}
               <th className={styles.realtimeNumericColumn}>
@@ -2497,20 +2523,14 @@ export function RealtimeEventsPanel({
                       </div>
                     </div>
                   </td>
-                  {!compactLayout && streamMetrics}
-                  <td className={styles.realtimeNumericColumn}>
-                    <span
-                      className={styles.realtimeTpsCell}
-                      title={
-                        compactLayout ? t('monitoring.realtime_output_speed_hint') : undefined
-                      }
-                    >
-                      {formatTokensPerSecond(row.tokensPerSecond, locale)}
-                      {compactLayout && row.tokensPerSecond !== null ? (
-                        <small className={styles.realtimeSpeedUnit}> tok/s</small>
-                      ) : null}
-                    </span>
-                  </td>
+                  {streamMetrics}
+                  {!compactLayout && (
+                    <td className={styles.realtimeNumericColumn}>
+                      <span className={styles.realtimeTpsCell}>
+                        {formatTokensPerSecond(row.tokensPerSecond, locale)}
+                      </span>
+                    </td>
+                  )}
                   <td className={styles.realtimeLatencyColumn}>
                     {compactLayout ? (
                       <RealtimeTiming row={row} locale={locale} t={t} />
@@ -2542,11 +2562,11 @@ export function RealtimeEventsPanel({
                     </div>
                     )}
                   </td>
-                  {compactLayout && streamMetrics}
                   <td>
                     {compactLayout ? (
                       <RealtimeCompactUsageCell
                         row={row}
+                        locale={locale}
                         t={t}
                         tooltipId={`${tooltipIdPrefix}-usage-${row.id}`}
                       />
@@ -2582,12 +2602,12 @@ export function RealtimeEventsPanel({
             })}
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={13}>{emptyState}</td>
+                <td colSpan={columnCount}>{emptyState}</td>
               </tr>
             ) : null}
             {rows.length > 0 && displayedRows.length === 0 ? (
               <tr>
-                <td colSpan={13}>{emptyState}</td>
+                <td colSpan={columnCount}>{emptyState}</td>
               </tr>
             ) : null}
           </tbody>

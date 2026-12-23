@@ -110,6 +110,10 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.this_call_cost': 'Cost',
     'monitoring.this_call_usage': 'Usage',
     'monitoring.ttft_short': 'TTFT',
+    'monitoring.timing': 'Timing',
+    'monitoring.realtime_total_duration': 'Total time',
+    'monitoring.realtime_output_speed_hint': 'Output tokens per second including wait time.',
+    'monitoring.realtime_compact_usage_hint': 'Input misses, cache hits and output.',
     'performance.traceTitle': 'Request trace and streaming',
     'usage_stats.export_csv': 'Export CSV',
     'usage_stats.export_json': 'Export JSON',
@@ -525,13 +529,44 @@ describe('RealtimeEventsPanel', () => {
     expect(cells[5]).toContain('aria-label="View raw request"');
   });
 
-  it('shows separate timing segments for first response and duration, neutral on failures', () => {
-    vi.stubGlobal('window', { location: { hostname: '127.0.0.1', search: '?density_preview=compact' } });
+  it('groups first response, elapsed seconds and average TPS in the compact timing column', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
     try {
-      const row = baseRow({ failed: false, ttftMs: 5290, latencyMs: 20400, outputTokens: 252, tokensPerSecond: 12.35 });
-      const timing = (markup: string) => markup.split('data-testid="realtime-timing">')[1].split('</div>')[0];
-      expect(timing(renderPanel(row))).toMatch(/warnText.*5.29 s.*badText.*20.4 s/);
-      expect(timing(renderPanel({ ...row, failed: true, ttftMs: null }))).not.toMatch(/goodText|warnText|badText/);
+      const timing = (row: PanelRow) =>
+        renderPanel(row).split('data-testid="realtime-timing">')[1].split('</div>')[0];
+      const example = timing(baseRow({ ttftMs: 3483, latencyMs: 5224, tokensPerSecond: 196 / 5.224 }));
+      expect(example).toMatch(/TTFT.*goodText.*3.483 s.*Total time.*5.224 s.*TPS.*37.5/);
+      expect(timing(baseRow({ ttftMs: 5000 }))).toMatch(/warnText.*5.000 s/);
+      expect(timing(baseRow({ ttftMs: 10000 }))).toMatch(/badText.*10.000 s/);
+      const failed = timing(baseRow({ failed: true, ttftMs: null, latencyMs: 420, tokensPerSecond: null }));
+      expect(failed).toMatch(/TTFT.*--.*Total time.*0.420 s.*TPS.*--/);
+      expect(failed).not.toMatch(/goodText|warnText|badText|timingTotal|timingSpeed/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses disjoint unrounded token counts for the ruler and omits empty segments', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const usage = (row: PanelRow) =>
+        renderPanel(row).split('data-testid="compact-usage">')[1].split('</div>')[0];
+      const weights = (row: PanelRow) =>
+        Array.from(usage(row).matchAll(/flex-grow:(\d+)/g), (match) => Number(match[1]));
+      // Claude 的输入不含缓存，写入算未命中。推理量不再叠加到输出。
+      const claude = baseRow({
+        model: 'claude-sonnet', inputTokens: 100, cacheCreationTokens: 5,
+        cacheReadTokens: 351440, cachedTokens: 351445, outputTokens: 1,
+      });
+      expect(weights(claude)).toEqual([105, 351440, 1]);
+      expect(usage(claude)).toContain('351.4K');
+      expect(weights(baseRow({ cachedTokens: 0 }))).toEqual([10, 20]);
+      expect(weights(baseRow({ cachedTokens: 10 }))).toEqual([10, 20]);
+      const empty = baseRow({
+        failed: true, inputTokens: 0, cachedTokens: 0, outputTokens: 0, totalTokens: 0,
+      });
+      expect(usage(empty)).not.toContain('token-ruler');
+      expect(renderPanel(empty, { lowCacheHitRateOnly: true })).toContain('colSpan="12"');
     } finally {
       vi.unstubAllGlobals();
     }
@@ -558,7 +593,7 @@ describe('RealtimeEventsPanel', () => {
         { accountDisplayMode: 'full' }
       );
       const cells = markup.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
-      expect(cells).toHaveLength(13);
+      expect(cells).toHaveLength(12);
       // 紧凑列序：时间 → 来源/账号、Key 与对话 → 模型 → 其余指标。
       expect(cells[0]).toMatch(/\d{4}-\d{2}-\d{2}/);
       expect(cells[0]).not.toContain('生产主账号');
@@ -575,18 +610,24 @@ describe('RealtimeEventsPanel', () => {
       const headers = (markup.match(/<th(?: [^>]*)?>[\s\S]*?<\/th>/g) ?? []).map((cell) =>
         cell.replace(/<[^>]+>/g, '')
       );
-      expect(headers).toHaveLength(13);
+      expect(headers).toHaveLength(12);
       expect(headers[0]).toContain('Time');
       expect(headers[1]).toContain('Source / API Key / Conversation');
       expect(headers[2]).toContain('Model');
-      expect(cells[10]).toContain('Total 77.7K');
-      expect(cells[10]).toContain('Input 77.5K');
-      expect(cells[10]).toContain('Hit 76.8K');
-      expect(cells[10]).toContain('Miss 660');
-      expect(cells[10]).toContain('Output 252');
-      expect(cells[10]).toContain('Reasoning tokens: 3');
-      expect(cells[10]).toContain('Create: 0');
-      expect(cells[10]).toContain('77,712');
+      expect(markup.match(/<col\b/g)).toHaveLength(12);
+      expect(headers[8]).toContain('Timing');
+      expect(headers[9]).toMatch(/Token.*I Miss.*C Hit.*O Output/);
+      expect(cells[8]).toContain('>TPS<');
+      expect(cells[9]).toContain('Total 77.7K');
+      expect(cells[9]).toContain('Input 77.5K');
+      expect(cells[9]).toMatch(/>I<\/b>660.*>C<\/b>76,800.*>O<\/b>252/);
+      expect(cells[9]).toMatch(/flex-grow:660.*flex-grow:76800.*flex-grow:252/);
+      expect(cells[9]).toContain('I · Miss: 660');
+      expect(cells[9]).toContain('C · Hit: 76,800');
+      expect(cells[9]).toContain('O · Output tokens: 252');
+      expect(cells[9]).toContain('Reasoning tokens: 3');
+      expect(cells[9]).toContain('Create: 0');
+      expect(cells[9]).toContain('77,712');
     } finally {
       vi.unstubAllGlobals();
     }
