@@ -1419,6 +1419,7 @@ export function MonitoringCenterPage() {
         lowCacheHitRateThreshold={realtimeLowCacheHitRateThreshold}
         accountDisplayMode={accountDisplayMode}
         exportRows={realtimeLogRows}
+        onSaveTitles={saveTitles}
         hasPrices={hasPrices}
         t={t}
         onToggleFailedOnly={toggleFailedOnly}
@@ -1443,6 +1444,7 @@ export function MonitoringCenterPage() {
     realtimeLowCacheHitRateOnly,
     realtimeLowCacheHitRateThreshold,
     refreshAll,
+    saveTitles,
     scopedFailureCount,
     searchInput,
     setAccountDisplayMode,
