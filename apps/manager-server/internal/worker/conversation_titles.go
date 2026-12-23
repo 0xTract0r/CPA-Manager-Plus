@@ -17,7 +17,7 @@ import (
 	"github.com/seakee/cpa-manager-plus/apps/manager-server/internal/repository/setting"
 )
 
-// Core 网关持有短摘、调度与 Luna 推理；CPAMP 只经已鉴权的管理连接交换会话 ID、批准和结果。
+// Core 网关持有短摘、调度与标题生成；CPAMP 只经已鉴权的管理连接交换会话 ID、批准和结果。
 const (
 	titleExchangePath = "/v0/management/conversation-titles"
 	titleModel        = "gpt-6-luna"
@@ -71,9 +71,12 @@ type titleExchange struct {
 }
 
 type titleExchangeResult struct {
-	Enabled    bool   `json:"enabled"`
-	Model      string `json:"model"`
-	Candidates []struct {
+	Enabled         bool   `json:"enabled"`
+	PolicyVersion   int    `json:"policy_version"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	IntervalMinutes int    `json:"interval_minutes"`
+	Candidates      []struct {
 		SessionID string `json:"session_id"`
 	} `json:"candidates"`
 	Titles []struct {
@@ -81,6 +84,30 @@ type titleExchangeResult struct {
 		Title         string `json:"title"`
 		GeneratedAtMS int64  `json:"generated_at_ms"`
 	} `json:"titles"`
+}
+
+// 旧协议只允许固定的 Luna 模型。新版以 Core 已配置的路由为准，不接受残缺或未知策略。
+func (r titleExchangeResult) cooldown() time.Duration {
+	if r.PolicyVersion == 0 && r.Provider == "" && r.Model == titleModel && r.IntervalMinutes == 0 {
+		return setting.LunaCooldown
+	}
+	if r.PolicyVersion != 2 || r.IntervalMinutes < int(setting.LunaCooldown/time.Minute) || r.IntervalMinutes > int(setting.MaxTitleInterval/time.Minute) {
+		return 0
+	}
+	valid := func(s string) bool {
+		return len(s) > 0 && len(s) <= 256 && utf8.ValidString(s) && strings.TrimSpace(s) == s && strings.IndexFunc(s, unicode.IsControl) < 0
+	}
+	if !valid(r.Model) {
+		return 0
+	}
+	switch r.Provider {
+	case "codex", "claude", "gemini", "gemini-cli":
+	default:
+		if name, ok := strings.CutPrefix(r.Provider, "openai:"); !ok || !valid(name) {
+			return 0
+		}
+	}
+	return time.Duration(r.IntervalMinutes) * time.Minute
 }
 
 // Sync 执行一轮交换。旧 Core 不支持、开关关闭或连接失败时不留位、不批准，也不回退到其他方案。
@@ -94,7 +121,8 @@ func (w *ConversationTitles) Sync(ctx context.Context) {
 		w.reset(base)
 	}
 	state, err := w.exchange(ctx, base, key, titleExchange{})
-	if err != nil || !state.Enabled || state.Model != titleModel {
+	interval := state.cooldown()
+	if err != nil || !state.Enabled || interval == 0 {
 		w.reset(base)
 		return
 	}
@@ -144,7 +172,7 @@ func (w *ConversationTitles) Sync(ctx context.Context) {
 		}
 	}
 	if len(ready) > 0 {
-		approve, skip, err := w.db.ReserveLunaTitles(ctx, ready, now.UnixMilli(), titleApproveLimit)
+		approve, skip, err := w.db.ReserveLunaTitlesWithInterval(ctx, ready, now.UnixMilli(), titleApproveLimit, interval)
 		if err == nil {
 			next.Approve, next.Skip = approve, skip
 			for _, id := range append(append([]string(nil), approve...), skip...) {

@@ -230,18 +230,18 @@ const formatShortHash = (value: string | null | undefined) => {
 const clampNumber = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
-const resolveFailureTooltipPosition = (anchor: HTMLElement): FailureTooltipPosition | null => {
+const resolveFailureTooltipPosition = (
+  anchor: HTMLElement,
+  widthLimit = FAILURE_TOOLTIP_MAX_WIDTH
+): FailureTooltipPosition | null => {
   if (typeof window === 'undefined') return null;
 
   const rect = anchor.getBoundingClientRect();
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
-  const maxWidth = Math.max(
-    220,
-    Math.min(
-      FAILURE_TOOLTIP_MAX_WIDTH,
-      Math.max(0, viewportWidth - FAILURE_TOOLTIP_VIEWPORT_MARGIN * 2)
-    )
+  const maxWidth = Math.min(
+    widthLimit,
+    Math.max(220, viewportWidth - FAILURE_TOOLTIP_VIEWPORT_MARGIN * 2)
   );
   const left = clampNumber(
     rect.left,
@@ -565,6 +565,7 @@ type ContentTooltipOptions = {
   requireOverflow?: boolean;
   contentKey?: string;
   openDelayMs?: number;
+  widthLimit?: number;
 };
 
 // 内容型浮层共享状态机：时间/模型/来源仅在真实 overflow 或 line-clamp 后开放；鼠标使用
@@ -575,6 +576,7 @@ function useContentTooltip<T extends HTMLElement>({
   requireOverflow = true,
   contentKey = '',
   openDelayMs = REALTIME_CONTENT_TOOLTIP_OPEN_DELAY_MS,
+  widthLimit,
 }: ContentTooltipOptions = {}) {
   const triggerRef = useRef<T | null>(null);
   const ownerId = useId();
@@ -610,9 +612,9 @@ function useContentTooltip<T extends HTMLElement>({
 
   const updatePosition = useCallback(() => {
     if (!triggerRef.current) return;
-    const nextPosition = resolveFailureTooltipPosition(triggerRef.current);
+    const nextPosition = resolveFailureTooltipPosition(triggerRef.current, widthLimit);
     if (nextPosition) setPosition(nextPosition);
-  }, []);
+  }, [widthLimit]);
 
   const schedulePositionUpdate = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -1256,7 +1258,8 @@ function RealtimeTooltipBubble({
   );
 }
 
-type RealtimeSourceNameCellProps = {
+type RealtimeTextCellProps = {
+  kind?: 'source' | 'cost';
   onSelect?: () => void;
   text: string;
   tooltipId: string;
@@ -1272,7 +1275,8 @@ type RealtimeSourceNameCellProps = {
 // 来源名按意图延迟展开；显式 title="" 覆盖祖先 .primaryCell 上的原生 title=(该 title 承载来源
 // 单元格整体的补充信息，用于兜底 hover 到本组件未覆盖的空白/元数据区域)，避免 hover 到
 // 本触发元素时浏览器原生 tooltip 与本组件的 portal tooltip 同时出现。
-function RealtimeSourceNameCell({
+function RealtimeTextCell({
+  kind = 'source',
   text,
   tooltipId,
   className,
@@ -1280,7 +1284,7 @@ function RealtimeSourceNameCell({
   ariaLabel,
   tooltipLines,
   onSelect,
-}: RealtimeSourceNameCellProps) {
+}: RealtimeTextCellProps) {
   const {
     triggerRef,
     open,
@@ -1297,6 +1301,8 @@ function RealtimeSourceNameCell({
   } = useContentTooltip<HTMLSpanElement>({
     contentKey: `${text}\u0000${tooltipLines?.join('\u0000') || ''}`,
     requireOverflow: !tooltipLines?.length,
+    // 最右列的短金额只占一行，按内容预留浮层，避免偏移到表格中部。
+    widthLimit: kind === 'cost' ? 160 : undefined,
     openDelayMs: SOURCE_REVEAL_OPEN_DELAY_MS,
   });
   const isBrowser = typeof document !== 'undefined';
@@ -1317,13 +1323,15 @@ function RealtimeSourceNameCell({
   return (
     <span
       ref={triggerRef}
-      className={[styles.realtimeSourcePrimary, className].filter(Boolean).join(' ')}
+      className={[kind === 'cost' ? styles.realtimeCostAmount : styles.realtimeSourcePrimary, className]
+        .filter(Boolean)
+        .join(' ')}
       role={onSelect ? 'button' : undefined}
       onClick={onSelect}
       aria-label={ariaLabel || text}
       data-testid={testId}
       title=""
-      data-overflow-tooltip="source"
+      data-overflow-tooltip={kind}
       data-overflow-content="true"
       tabIndex={initialTabIndex}
       aria-describedby={open ? tooltipId : undefined}
@@ -1391,7 +1399,7 @@ function RealtimeCompactSourceCell({
         {emailIsPrimary && email ? (
           emailNode(styles.realtimeCompactSourcePrimary)
         ) : (
-          <RealtimeSourceNameCell
+          <RealtimeTextCell
             text={source.primary}
             className={styles.realtimeCompactSourcePrimary}
             tooltipId={`${tooltipId}-source-detail-${row.id}`}
@@ -1405,7 +1413,7 @@ function RealtimeCompactSourceCell({
             {emailIsSecondary ? (
               emailNode(styles.realtimeAccountEmail)
             ) : (
-              <RealtimeSourceNameCell
+              <RealtimeTextCell
                 text={secondary}
                 className={styles.realtimeSourceMeta}
                 tooltipId={`${tooltipId}-source-meta-${row.id}`}
@@ -1417,6 +1425,41 @@ function RealtimeCompactSourceCell({
       </div>
       {children}
     </div>
+  );
+}
+
+const preciseUsd = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+function RealtimeCompactCost({
+  row,
+  t,
+  tooltipId,
+}: {
+  row: MonitoringEventRow;
+  t: TFunction;
+  tooltipId: string;
+}) {
+  const amount = row.totalCost;
+  const priced = row.costPriced ?? (amount > 0);
+  if (!priced || !Number.isFinite(amount) || amount < 0) {
+    return <span className={styles.realtimeCostUnpriced}>{t('monitoring.cost_unpriced')}</span>;
+  }
+  const display = amount > 0 && amount < 0.01 ? `<${formatUsd(0.01)}` : formatUsd(amount);
+  const detail = amount > 0 && amount < 0.000001
+    ? `<$${preciseUsd.format(0.000001)}`
+    : `$${preciseUsd.format(amount)}`;
+  return (
+    <RealtimeTextCell
+      kind="cost"
+      text={display}
+      ariaLabel={detail}
+      tooltipId={tooltipId}
+      tooltipLines={[detail]}
+      testId="compact-cost"
+    />
   );
 }
 
@@ -1530,7 +1573,7 @@ type RealtimeApiKeyValueCellProps = {
 
 // API Key 值补充信息浮层：仅在可见值真实截断时，使用同款意图延迟 portal 浮层展示完整值与
 // 掩码/哈希/executor 补充信息；未截断时不制造重复浮层。显式 title="" 覆盖祖先
-// .primaryCell 上的原生 title，理由同 RealtimeSourceNameCell。
+// .primaryCell 上的原生 title，理由同 RealtimeTextCell。
 function RealtimeApiKeyValueCell({ text, tooltipLines, tooltipId }: RealtimeApiKeyValueCellProps) {
   const {
     triggerRef,
@@ -2268,9 +2311,6 @@ export function RealtimeEventsPanel({
                   info={t('monitoring.realtime_cache_hit_rate_hint')}
                 />
               </th>
-              {/* 花费列（最后一列）走查修复：单独挂 realtimeCostCell 收窄 padding，
-                  与下方 <td> 保持右缘对齐（同列共享的 .realtimeNumericColumn 右对齐），
-                  见 RealtimeEventsPanel 走查记录 / .realtimeCostCell 样式注释。 */}
               <th className={`${styles.realtimeNumericColumn} ${styles.realtimeCostCell}`}>
                 {costLabel}
               </th>
@@ -2339,7 +2379,7 @@ export function RealtimeEventsPanel({
               const conversationMeta = compactLayout && canEditTitles && row.sessionId &&
                 /^(?:codex|claude):[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(row.sessionId) ? (
                 <TitleLine row={row} edit={() => setEditor(row)}>
-                  <RealtimeSourceNameCell
+                  <RealtimeTextCell
                     text={text}
                     className={styles.realtimeConversationName}
                     tooltipId={`${tooltipIdPrefix}-conversation-tooltip-${row.id}`}
@@ -2354,7 +2394,7 @@ export function RealtimeEventsPanel({
                   {`${t('monitoring.conversation')}: ******`}
                 </span>
               ) : row.conversationTitle ? (
-                <RealtimeSourceNameCell
+                <RealtimeTextCell
                   text={`${t('monitoring.conversation')}: ${row.conversationTitle}`}
                   className={styles.realtimeConversationName}
                   tooltipId={`${tooltipIdPrefix}-conversation-tooltip-${row.id}`}
@@ -2380,7 +2420,7 @@ export function RealtimeEventsPanel({
                         {anonymousKey}
                       </span>
                     ) : (
-                      <RealtimeSourceNameCell
+                      <RealtimeTextCell
                         text={compactKeyText}
                         className={styles.realtimeConversationName}
                         tooltipId={`${tooltipIdPrefix}-caller-key-tooltip-${row.id}`}
@@ -2389,7 +2429,7 @@ export function RealtimeEventsPanel({
                       />
                     )}
                     {conversationMeta || (
-                      <RealtimeSourceNameCell
+                      <RealtimeTextCell
                         text={`${t('monitoring.conversation')}: —`}
                         className={styles.realtimeConversationName}
                         tooltipId={`${tooltipIdPrefix}-no-session-${row.id}`}
@@ -2405,7 +2445,7 @@ export function RealtimeEventsPanel({
                       className={`${styles.primaryCell} ${styles.realtimeSourceCell}`}
                       title={sourceDisplay.title}
                     >
-                      <RealtimeSourceNameCell
+                      <RealtimeTextCell
                         text={sourceDisplay.primary}
                         tooltipId={`${tooltipIdPrefix}-source-tooltip-${row.id}`}
                       />
@@ -2625,18 +2665,17 @@ export function RealtimeEventsPanel({
                   >
                     {cacheHitRate === null ? '--' : formatPercent(cacheHitRate)}
                   </td>
-                  {/* 花费列走查修复：该列 4%(48px)是所有数字列中最窄的一列，"$0.00" 级
-                      取值在共享 16px 继承字号下实测已超出内容区、又恰好是最后一列，会
-                      顶着 .table.realtimeTable tbody td 的 overflow:visible 画出行卡片
-                      右侧圆角边界外（窄屏横滚到底更会把该行可滚动范围额外撑宽几像素，
-                      滚到底后露出圆角外一小段面板底色）。realtimeCostCell 收窄字号/
-                      padding 腾出内容区（真机验证覆盖到两位数美元 $99.99 不截断），
-                      极端大额走省略号 + title 兜底可见完整值。 */}
                   <td
                     className={`${styles.realtimeNumericColumn} ${styles.realtimeCostCell}`}
-                    title={hasPrices ? formatUsd(row.totalCost) : undefined}
+                    title={!compactLayout && hasPrices ? formatUsd(row.totalCost) : undefined}
                   >
-                    {hasPrices ? formatUsd(row.totalCost) : '--'}
+                    {compactLayout ? (
+                      <RealtimeCompactCost
+                        row={row}
+                        t={t}
+                        tooltipId={`${tooltipIdPrefix}-cost-tooltip-${row.id}`}
+                      />
+                    ) : hasPrices ? formatUsd(row.totalCost) : '--'}
                   </td>
                 </tr>
               );

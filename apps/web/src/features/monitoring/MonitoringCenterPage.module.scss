@@ -2025,7 +2025,7 @@
 }
 
 // 备注/来源沿用监控表的系统字体，不继承页面默认的 16px 正文字号；信息层级主要靠顺序
-// 和颜色区分，不用额外加粗。内层 span 是 RealtimeSourceNameCell 的浮层触发文本。
+// 和颜色区分，不用额外加粗。内层 span 是 RealtimeTextCell 的浮层触发文本。
 .realtimeSourcePrimary {
   display: block;
   min-width: 0;
@@ -3368,7 +3368,7 @@
     --metric-slow: #ff938b;
   }
   --realtime-col-cache: 76px;
-  --realtime-col-cost: 66px;
+  --realtime-col-cost: 86px;
   --realtime-source-width: 180px;
 
   // 较长的本地化表头、状态文字与计量单位按各自所需的宽度预留。
@@ -3566,6 +3566,31 @@
   .tokenMiss { color: var(--metric-miss); }
   .tokenHit { color: var(--metric-hit); }
   .tokenOutput { color: var(--metric-output); }
+
+  // 表头与金额右缘一致，给浮动滚动条留出可读间距。
+  thead th.realtimeCostCell,
+  tbody td.realtimeCostCell {
+    padding-inline: 5px 18px;
+  }
+
+  .realtimeCostAmount {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: help;
+
+    &:focus-visible {
+      outline: 2px solid var(--monitor-accent);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
+  }
+
+  .realtimeCostUnpriced {
+    color: var(--monitor-muted);
+  }
 
   .realtimeCompactUsage {
     gap: 4px;

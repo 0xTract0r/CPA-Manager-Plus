@@ -804,13 +804,20 @@ export function extractTotalTokens(detail: unknown): number {
   );
 }
 
-export function calculateCost(
-  detail: Pick<
-    UsageDetail,
-    'tokens' | '__modelName' | '__resolvedModel' | 'service_tier' | 'serviceTier'
-  >,
+type CostDetail = Pick<
+  UsageDetail,
+  'tokens' | '__modelName' | '__resolvedModel' | 'service_tier' | 'serviceTier'
+>;
+
+export function calculateCost(detail: CostDetail, modelPrices: Record<string, ModelPrice>): number {
+  return calculateCostIfPriced(detail, modelPrices) ?? 0;
+}
+
+// 行展示需要区分缺价和零费用，合计与导出沿用缺价计零的数值口径。
+export function calculateCostIfPriced(
+  detail: CostDetail,
   modelPrices: Record<string, ModelPrice>
-): number {
+): number | null {
   const resolvedModel = detail.__resolvedModel || '';
   const requestedModel = detail.__modelName || '';
   const resolvedPrice = resolvedModel ? modelPrices[resolvedModel] : undefined;
@@ -834,7 +841,7 @@ export function calculateCost(
           : (behaviorFallback?.completion ?? 0),
       }
     : officialCandidatePrice;
-  if (!price) return 0;
+  if (!price) return null;
 
   const inputTokens = Math.max(toFiniteNumber(detail.tokens.input_tokens), 0);
   const completionTokens = Math.max(toFiniteNumber(detail.tokens.output_tokens), 0);

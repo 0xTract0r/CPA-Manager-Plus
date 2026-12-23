@@ -1,7 +1,7 @@
 import type { CredentialInfo } from '@/types/sourceInfo';
 import { buildSourceInfoMap, resolveSourceDisplay } from '@/utils/sourceResolver';
 import {
-  calculateCost,
+  calculateCostIfPriced,
   extractTotalTokens,
   normalizeAuthIndex,
   type ModelPrice,
@@ -105,7 +105,7 @@ export const buildEventRows = (
       const latencyMs = toDurationMs(detail.latency_ms);
       const ttftMs = toDurationMs(detail.ttft_ms);
       const tokensPerSecond = calculateOutputTokensPerSecond(outputTokens, latencyMs);
-      const totalCost = calculateCost(detail, modelPrices);
+      const cost = calculateCostIfPriced(detail, modelPrices);
       const statsIncluded = detail.failed === true || inputTokens > 0 || outputTokens > 0;
       const dayKey = buildLocalDayKey(timestampMs);
       const hourLabel = buildHourLabel(timestampMs);
@@ -211,7 +211,8 @@ export const buildEventRows = (
         cacheReadTokens,
         cacheCreationTokens,
         totalTokens,
-        totalCost,
+        totalCost: cost ?? 0,
+        costPriced: cost !== null,
         reasoningEffort,
         serviceTier,
         executorType,

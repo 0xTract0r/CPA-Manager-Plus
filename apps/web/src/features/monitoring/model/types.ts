@@ -200,6 +200,7 @@ export type MonitoringEventRow = {
   cacheReadTokens: number;
   cacheCreationTokens: number;
   totalTokens: number;
+  costPriced?: boolean;
   totalCost: number;
   reasoningEffort?: string;
   serviceTier?: string;

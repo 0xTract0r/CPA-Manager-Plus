@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccountDisplayMode } from '@/features/monitoring/accountOverviewState';
 import type { MonitoringEventRow } from '@/features/monitoring/hooks/useMonitoringData';
 import { formatInUtc8 } from '@/utils/datetime';
+import { calculateCost, calculateCostIfPriced } from '@/utils/usage';
 import styles from '../MonitoringCenterPage.module.scss';
 import { hasOverflowingContent } from './contentTooltip';
 import {
@@ -108,6 +109,7 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.result_success': 'Success',
     'monitoring.service_tier_short': 'Tier',
     'monitoring.this_call_cost': 'Cost',
+    'monitoring.cost_unpriced': 'Unpriced',
     'monitoring.this_call_usage': 'Usage',
     'monitoring.ttft_short': 'TTFT',
     'monitoring.timing': 'Timing',
@@ -139,6 +141,7 @@ type PanelRow = MonitoringEventRow & {
 };
 
 type PanelOverrides = {
+  hasPrices?: boolean;
   accountDisplayMode?: AccountDisplayMode;
   eventsHasMore?: boolean;
   eventsLoadingMore?: boolean;
@@ -222,7 +225,7 @@ const renderPanel = (row: PanelRow, overrides: PanelOverrides = {}) =>
       eventsTotalCount={overrides.eventsTotalCount ?? 1}
       eventsLoadedCount={overrides.eventsLoadedCount ?? 1}
       overallLoading={false}
-      hasPrices={false}
+      hasPrices={overrides.hasPrices ?? false}
       accountDisplayMode={overrides.accountDisplayMode ?? 'masked'}
       locale="en-US"
       emptyState={<span>empty</span>}
@@ -530,6 +533,46 @@ describe('RealtimeEventsPanel', () => {
     expect(cells[5]).toContain('Success');
     expect(cells[5]).toContain('aria-label="Request trace and streaming"');
     expect(cells[5]).toContain('aria-label="View raw request"');
+  });
+
+  it('matches prices per request, preserving explicit zero, aliases and built-in prices', () => {
+    const detail = { __modelName: 'alias', __resolvedModel: 'resolved', tokens: { input_tokens: 1 } };
+    const price = { prompt: 3, completion: 7, cache: 0 };
+    const prices = { other: price };
+    expect(calculateCostIfPriced(detail, prices)).toBeNull();
+    expect(calculateCost(detail, prices)).toBe(0);
+    expect(calculateCostIfPriced(detail, { alias: price })).toBeCloseTo(0.000003, 8);
+    expect(calculateCostIfPriced(detail, {
+      alias: price,
+      resolved: { ...price, promptConfigured: true, prompt: 0 },
+    })).toBe(0);
+    const fallback = { ...detail, __resolvedModel: 'codex/gpt-5.6-terra' };
+    expect(calculateCostIfPriced(fallback, {})).toBeCloseTo(0.0000025, 8);
+  });
+
+  it('distinguishes zero, sub-cent and unpriced rows and exposes six-digit details', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const cell = (totalCost: number, costPriced = true, hasPrices = false) =>
+        renderPanel(baseRow({ totalCost, costPriced }), { hasPrices })
+          .match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g)?.pop();
+      expect(cell(0, false, true)).toContain('Unpriced');
+      expect(cell(0, false, true)).not.toContain('$0.00');
+      expect(cell(0)).toContain('>$0.00<');
+      expect(cell(0.01)).toContain('>$0.01<');
+      expect(cell(0.009999)).toContain('>&lt;$0.01<');
+      expect(cell(0.009999)).toContain('>$0.009999<');
+      expect(cell(0.0000001)).toContain('>&lt;$0.000001<');
+      expect(cell(0.0000001)).not.toContain('>$0.00<');
+      expect(cell(0.2443218)).toContain('>$0.24<');
+      expect(cell(0.2443218)).toContain('>$0.244322<');
+      expect(cell(0.2443218)).toMatch(/data-overflow-tooltip="cost"[^>]*tabindex="0"/);
+      vi.stubGlobal('window', { location: { search: '?density_preview=classic' } });
+      expect(cell(0.001, true, true)).toContain('title="$0.00">$0.00<');
+      expect(cell(0.001)).toContain('>--<');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('groups first response, elapsed seconds and average TPS in the compact timing column', () => {
