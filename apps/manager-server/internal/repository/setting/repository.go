@@ -22,6 +22,7 @@ type Repository interface {
 	EditTitles(context.Context, string, []TitleEdit) (int, error)
 	TitleStates(context.Context, []string) (map[string]TitleState, error)
 	ReserveLunaTitles(context.Context, []string, int64, int) ([]string, []string, error)
+	ReserveLunaTitlesWithInterval(context.Context, []string, int64, int, time.Duration) ([]string, []string, error)
 	StoreLunaTitle(context.Context, string, string, int64, int64) (bool, bool, error)
 	SearchConversationIDs(context.Context, string) ([]string, error)
 	SaveConversationTitles(context.Context, []ConversationTitle) error

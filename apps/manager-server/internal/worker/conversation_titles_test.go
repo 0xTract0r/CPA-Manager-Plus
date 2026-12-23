@@ -27,6 +27,7 @@ type fakeCore struct {
 	mu         sync.Mutex
 	enabled    bool
 	model      string
+	policy     map[string]any
 	status     int
 	candidates []string
 	titles     []map[string]any
@@ -51,7 +52,11 @@ func (f *fakeCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, id := range f.candidates {
 		candidates = append(candidates, map[string]any{"session_id": id, "last_seen_ms": 1})
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"enabled": f.enabled, "model": f.model, "candidates": candidates, "titles": f.titles})
+	body := map[string]any{"enabled": f.enabled, "model": f.model, "candidates": candidates, "titles": f.titles}
+	for k, v := range f.policy {
+		body[k] = v
+	}
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 func (f *fakeCore) last() titleExchange {
@@ -239,6 +244,86 @@ func TestConversationTitleFailClosed(t *testing.T) {
 	for _, bad := range []string{"", "x", strings.Repeat("长", 37), "含\n换行", "<b>标签</b>"} {
 		if _, ok := cleanLunaTitle(bad); ok {
 			t.Fatalf("accepted title %q", bad)
+		}
+	}
+}
+
+func TestTitlePolicyCooldown(t *testing.T) {
+	for _, provider := range []string{"codex", "claude", "gemini", "gemini-cli", "openai:自建网关", "openai:" + strings.Repeat("a", 256)} {
+		r := titleExchangeResult{PolicyVersion: 2, Provider: provider, Model: strings.Repeat("b", 256), IntervalMinutes: 1440}
+		if got := r.cooldown(); got != 24*time.Hour {
+			t.Errorf("provider %q: cooldown %s", provider, got)
+		}
+		r.IntervalMinutes = 30
+		if got := r.cooldown(); got != 30*time.Minute {
+			t.Errorf("provider %q: cooldown %s", provider, got)
+		}
+	}
+}
+
+func TestTitlePolicyInvalidNoReservationOrAck(t *testing.T) {
+	h := newTitleHarness(t)
+	ctx := context.Background()
+	h.core.candidates = []string{claudeSession}
+	h.core.titles = []map[string]any{{"session_id": testSession, "title": "不应接收", "generated_at_ms": h.clock.UnixMilli()}}
+	for _, invalid := range []map[string]any{
+		{"policy_version": 1}, {"policy_version": 3}, {"policy_version": 0},
+		{"provider": ""}, {"provider": "unsupported"}, {"provider": "openai:"}, {"provider": "openai: named"},
+		{"provider": "openai:name "}, {"provider": "openai:na\tme"}, {"provider": "openai:" + strings.Repeat("界", 86)},
+		{"model": ""}, {"model": " with-space"}, {"model": "control\x00"}, {"model": strings.Repeat("界", 86)},
+		{"interval_minutes": 0}, {"interval_minutes": 29}, {"interval_minutes": 1441}, {"interval_minutes": 30.5},
+		{"interval_minutes": "60"}, {"interval_minutes": int64(1) << 60},
+	} {
+		h.core.policy = map[string]any{"policy_version": 2, "provider": "codex", "interval_minutes": 60}
+		for k, v := range invalid {
+			h.core.policy[k] = v
+		}
+		before := len(h.core.requests)
+		h.sync(time.Second)
+		states, err := h.db.TitleStates(ctx, []string{claudeSession})
+		if err != nil || states[claudeSession].AttemptMS != 0 || len(h.core.requests) != before+1 {
+			t.Fatalf("accepted invalid policy %v: %v", invalid, err)
+		}
+	}
+}
+
+func TestTitlePolicyRefreshUsesCurrentIntervalAndPersistedAttempt(t *testing.T) {
+	h := newTitleHarness(t)
+	h.core.policy = map[string]any{"policy_version": 2, "provider": "gemini", "interval_minutes": 90}
+	h.core.model = "gemini-flash"
+	h.core.candidates = []string{claudeSession}
+	at := h.clock.UnixMilli()
+	if next := h.sync(0); len(next.Approve) != 1 {
+		t.Fatalf("initial approval: %+v", next)
+	}
+	h.core.titles = []map[string]any{{"session_id": claudeSession, "title": "自动标题", "generated_at_ms": at}}
+	if next := h.sync(time.Second); len(next.Ack) != 1 {
+		t.Fatalf("missing ack: %+v", next)
+	}
+	if name, mode := h.display(claudeSession); name != "自动标题" || mode != "luna" {
+		t.Fatalf("unexpected title %q %q", name, mode)
+	}
+	h.core.titles = nil
+	h.w = NewConversationTitles(h.db, h.w.setup)
+	h.w.now = func() time.Time { return h.clock }
+	if next := h.sync(31 * time.Minute); len(next.Skip) != 1 || len(next.Approve) != 0 {
+		t.Fatalf("restart lost 90-minute cooldown: %+v", next)
+	}
+	h.core.policy["interval_minutes"] = 60
+	if next := h.sync(29*time.Minute - time.Second - time.Millisecond); len(next.Skip) != 1 || len(next.Approve) != 0 {
+		t.Fatalf("approved early: %+v", next)
+	}
+	if next := h.sync(time.Millisecond); len(next.Approve) != 1 {
+		t.Fatalf("not approved at 60-minute boundary: %+v", next)
+	}
+}
+
+func TestTitleReservationIntervalBounds(t *testing.T) {
+	db := newCatchUpTestStore(t).Settings
+	for _, d := range []time.Duration{0, 30*time.Minute - time.Second, 24*time.Hour + time.Second} {
+		approve, _, err := db.ReserveLunaTitlesWithInterval(context.Background(), []string{claudeSession}, time.Now().UnixMilli(), 1, d)
+		if err == nil || len(approve) != 0 {
+			t.Fatalf("accepted cooldown %s", d)
 		}
 	}
 }

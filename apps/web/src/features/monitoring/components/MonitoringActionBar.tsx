@@ -14,6 +14,7 @@ import {
   IconX,
 } from '@/components/ui/icons';
 import type { SyncCoreHistoryCursorProgress } from '@/features/monitoring/hooks/useUsageData';
+import { TitleSettingsButton } from './TitleSettingsDialog';
 import styles from '../MonitoringCenterPage.module.scss';
 
 type MonitoringActionBarProps = {
@@ -216,6 +217,7 @@ export function MonitoringActionBar({
             <span>{modelPriceSettingsLabel}</span>
           </Link>
         ) : null}
+        <TitleSettingsButton className={styles.actionButton} label={t('title_settings.title')} />
         <Link
           to="/monitoring/account-actions"
           className={styles.actionButton}

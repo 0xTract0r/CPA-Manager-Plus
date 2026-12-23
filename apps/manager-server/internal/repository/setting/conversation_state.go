@@ -172,18 +172,29 @@ func (r *repository) EditTitles(ctx context.Context, mode string, items []TitleE
 	return n, tx.Commit()
 }
 
-// LunaCooldown 是同一会话两次 Luna 生成之间的最小间隔，持久保存在 AttemptMS，重启后仍然有效。
-const LunaCooldown = 30 * time.Minute
+// 冷却使用当前策略的间隔，从持久化的上次留位时间起算，重启后仍然有效。
+const (
+	LunaCooldown     = 30 * time.Minute
+	MaxTitleInterval = 24 * time.Hour
+)
 
-func (s TitleState) due(at int64) bool {
+func (s TitleState) due(at int64, interval time.Duration) bool {
 	return s.Synced == "" && s.Manual == "" && s.Pinned == "" &&
-		(s.AttemptMS == 0 || at-s.AttemptMS >= LunaCooldown.Milliseconds())
+		(s.AttemptMS == 0 || at-s.AttemptMS >= interval.Milliseconds())
 }
 
-// ReserveLunaTitles 在一个事务内为可命名的活跃会话留位并写入 AttemptMS。
+// ReserveLunaTitles 保留旧调用方的 30 分钟默认间隔。
+func (r *repository) ReserveLunaTitles(ctx context.Context, ids []string, at int64, limit int) (approve, skip []string, err error) {
+	return r.ReserveLunaTitlesWithInterval(ctx, ids, at, limit, LunaCooldown)
+}
+
+// ReserveLunaTitlesWithInterval 在一个事务内为可命名的活跃会话留位并写入 AttemptMS。
 // approve 为本轮交给 Core 批准的 ID（最多 limit 个）；skip 为已同步、手动、固定
 // 或仍在冷却、可确认跳过的 ID。超出 limit 的会话下一轮再处理。
-func (r *repository) ReserveLunaTitles(ctx context.Context, ids []string, at int64, limit int) (approve, skip []string, err error) {
+func (r *repository) ReserveLunaTitlesWithInterval(ctx context.Context, ids []string, at int64, limit int, interval time.Duration) (approve, skip []string, err error) {
+	if interval < LunaCooldown || interval > MaxTitleInterval {
+		return nil, nil, errors.New("invalid title interval")
+	}
 	if at <= 0 || limit <= 0 || len(ids) == 0 {
 		return nil, nil, nil
 	}
@@ -209,7 +220,7 @@ func (r *repository) ReserveLunaTitles(ctx context.Context, ids []string, at int
 	}
 	for _, id := range valid {
 		s := states[id]
-		if !s.due(at) {
+		if !s.due(at, interval) {
 			skip = append(skip, id)
 			continue
 		}
