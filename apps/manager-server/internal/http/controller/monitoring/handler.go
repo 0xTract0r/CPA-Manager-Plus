@@ -40,6 +40,10 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request) {
 		h.handleAccountWindowUsage(w, r)
 		return
 	}
+	if path == jobsPath || strings.HasPrefix(path, jobsPath+"/") {
+		h.handleJob(w, r, path)
+		return
+	}
 	focused := path == "/v0/management/monitoring/account-focus/analytics"
 	if !focused && path != "/v0/management/monitoring/analytics" {
 		response.MethodNotAllowed(w)

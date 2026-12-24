@@ -44,6 +44,7 @@ type Service struct {
 	store            *store.Store
 	hourlyReader     *usagehourly.Reader
 	monitoringReader *monitoringrollup.Reader
+	jobs             *jobQueue
 }
 
 type analyticsQueryGroup struct {
@@ -112,6 +113,7 @@ func New(store *store.Store, hourlyRollupEnabled ...bool) *Service {
 		store:            store,
 		hourlyReader:     usagehourly.New(store, enabled, "monitoring-rollup"),
 		monitoringReader: monitoringrollup.New(store),
+		jobs:             newJobQueue(),
 	}
 }
 

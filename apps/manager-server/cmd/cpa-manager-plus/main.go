@@ -346,6 +346,8 @@ func runServer() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
+	// HTTP server 已停止接收新请求，排空后台分析任务队列后再退出。
+	serverApp.AppContext().MonitoringService.Shutdown(shutdownCtx)
 	if err := usageArchiveRetentionWorker.StopAndWait(shutdownCtx); err != nil {
 		log.Printf("shutdown usage archive retention: %v", err)
 	}
