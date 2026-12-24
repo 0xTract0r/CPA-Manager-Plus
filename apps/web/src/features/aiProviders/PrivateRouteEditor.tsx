@@ -4,34 +4,41 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
+import { SelectionCheckbox } from '@/components/ui/SelectionCheckbox';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import {
+  canKeepVisionKey,
   compactionModes,
+  customVision,
+  testVision,
   visionChoices,
+  visionModes,
   isPublicBase,
   normalizeBase,
+  type RouteCatalog,
   type RouteChange,
   type RouteSettings,
+  type VisionResult,
 } from './privateRoutesApi';
 import styles from './PrivateRoutes.module.scss';
 
 export type RouteDraft = { id: string; initial: RouteSettings };
 type Props = {
   draft: RouteDraft;
-  visionModels?: string[];
+  info: RouteCatalog;
   busy: boolean;
   disabled: boolean;
   error: string;
-  onSave: (change: RouteChange, key: string) => void;
+  onSave: (change: RouteChange, key: string, visionKey: string) => void;
   onClose: () => void;
   onReload: () => void;
 };
 
 export function PrivateRouteEditor({
   draft,
-  visionModels,
+  info,
   busy,
-  disabled,
+  disabled: locked,
   error,
   onSave,
   onClose,
@@ -42,6 +49,17 @@ export function PrivateRouteEditor({
   const { id, initial } = draft;
   const [fields, setFields] = useState(initial);
   const [key, setKey] = useState('');
+  const [visionKey, setVisionKey] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState('');
+  const [result, setResult] = useState<VisionResult>();
+  const disabled = locked || testing || testError === 'stale';
+  const sources = info.vision_sources;
+  const extended = Array.isArray(sources);
+  const [inputOff, setInputOff] = useState(initial.vision_model === 'off');
+  const visionOn = extended ? !inputOff : fields.vision_model !== 'off';
+  const source = sources?.find((entry) => entry.id === fields.vision_source);
+  const custom = extended && visionOn && customVision(fields.vision_source);
   const base = normalizeBase(fields.base_url);
   const newTarget = !!id && base !== normalizeBase(initial.base_url);
   const keyRequired = !id || newTarget;
@@ -53,25 +71,57 @@ export function PrivateRouteEditor({
     display_name: fields.display_name.trim(),
     description: fields.description.trim(),
     provider_name: fields.provider_name.trim(),
+    ...(extended && {
+      vision_base_url: custom ? normalizeBase(fields.vision_base_url ?? '') : '',
+      vision_model: fields.vision_model.trim(),
+    }),
   };
   const targetChanged = newTarget || settings.upstream_model !== initial.upstream_model;
   if (targetChanged) delete settings.compaction_mode;
   const aliasOK = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(settings.alias);
-  const upstreamOK = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/.test(settings.upstream_model);
+  const modelPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,159}$/;
+  const upstreamOK = modelPattern.test(settings.upstream_model);
   const aliasConflict =
     settings.alias.toLowerCase() === 'auto' ||
     settings.upstream_model.toLowerCase() === 'auto' ||
     (!!settings.alias && settings.alias.toLowerCase() === settings.upstream_model.toLowerCase());
   const baseOK = isPublicBase(fields.base_url.trim());
-  const keyOK = key ? /^[!-~]{8,512}$/.test(key) : !keyRequired;
+  const keyPattern = /^[!-~]{8,512}$/;
+  const keyOK = key ? keyPattern.test(key) : !keyRequired;
   const secretInFields = Object.values(settings).some(
     (value) =>
-      typeof value === 'string' && (/cck_/i.test(value) || (key.length >= 8 && value.includes(key)))
+      typeof value === 'string' &&
+      (/cck_/i.test(value) ||
+        [key, visionKey].some((secret) => secret.length >= 8 && value.includes(secret)))
   );
-  const choices = visionChoices(visionModels);
-  const unavailable = fields.vision_model !== 'off' && !choices.includes(fields.vision_model);
+  const choices = extended ? (source?.models ?? []) : visionChoices(info.vision_models);
+  const unavailable =
+    visionOn && ((extended && !source) || (!custom && !choices.includes(fields.vision_model)));
+  const keepModel =
+    !!id &&
+    fields.vision_model === initial.vision_model &&
+    fields.vision_source === initial.vision_source;
+  const keepKey =
+    !!id &&
+    canKeepVisionKey(
+      info.routes.find((r) => r.id === id),
+      settings
+    );
+  const visionBaseOK = isPublicBase(fields.vision_base_url?.trim() ?? '');
+  const visionModelOK =
+    modelPattern.test(settings.vision_model) &&
+    !['off', 'auto'].includes(settings.vision_model.toLowerCase());
+  const visionKeyOK = visionKey ? keyPattern.test(visionKey) && key !== visionKey : keepKey;
+  const visionValid = !custom || (visionBaseOK && visionModelOK && visionKeyOK);
+  const referenced = !!id && info.routes.some((r) => r.backup_route_id === id);
+  const candidates = info.routes.filter(
+    (r) => r.id !== id && !r.disabled && !r.backup_route_id && !r.use_backup
+  );
+  const backup = candidates.find((r) => r.id === fields.backup_route_id);
   const valid =
-    (!unavailable || (!!id && fields.vision_model === initial.vision_model)) &&
+    (!unavailable || keepModel) &&
+    visionValid &&
+    (!fields.backup_route_id || !!backup) &&
     !aliasConflict &&
     aliasOK &&
     upstreamOK &&
@@ -80,12 +130,50 @@ export function PrivateRouteEditor({
     !secretInFields &&
     !!settings.provider_name &&
     !!settings.display_name;
-  const changed = !!key || JSON.stringify(settings) !== JSON.stringify(initial);
+  const changed = !!key || !!visionKey || JSON.stringify(settings) !== JSON.stringify(initial);
   const models = [
-    { value: 'off', label: text('vision_off') },
+    ...(!extended ? [{ value: 'off', label: text('vision_off') }] : []),
     ...choices.map((value) => ({ value, label: value })),
-    ...(unavailable ? [{ value: fields.vision_model, label: fields.vision_model }] : []),
+    ...(unavailable && fields.vision_model
+      ? [{ value: fields.vision_model, label: fields.vision_model }]
+      : []),
   ];
+
+  function updateVision(patch: Partial<RouteSettings>, nextKey = visionKey) {
+    setFields({ ...fields, ...patch });
+    setVisionKey(nextKey);
+    setTestError('');
+    setResult(undefined);
+  }
+
+  function selectSource(value: string) {
+    if (value === (visionOn ? fields.vision_source : 'off')) return;
+    const selected = sources?.find((entry) => entry.id === value);
+    setInputOff(!selected);
+    updateVision(
+      {
+        vision_source: selected?.id ?? 'codex',
+        vision_model: selected ? (selected.models?.[0] ?? '') : 'off',
+        vision_base_url: '',
+        vision_mode: selected ? fields.vision_mode : 'auto',
+      },
+      ''
+    );
+  }
+
+  async function probe() {
+    setTesting(true);
+    setTestError('');
+    setResult(undefined);
+    try {
+      setResult(await testVision(info, id, settings, visionKey));
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      setTestError(status === 409 ? 'stale' : status === 400 ? 'vision_invalid' : 'vision_failed');
+    } finally {
+      setTesting(false);
+    }
+  }
 
   return (
     <Modal
@@ -99,7 +187,7 @@ export function PrivateRouteEditor({
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          {error === 'stale' ? (
+          {error === 'stale' || testError === 'stale' ? (
             <Button onClick={onReload} disabled={busy}>
               {text('reload')}
             </Button>
@@ -127,8 +215,8 @@ export function PrivateRouteEditor({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!valid || disabled || !changed) return;
-          onSave({ action: id ? 'update' : 'create', id, settings }, key);
+          if (!valid || disabled || !changed || testError === 'stale') return;
+          onSave({ action: id ? 'update' : 'create', id, settings }, key, visionKey);
         }}
       >
         <div className={styles.summary}>
@@ -209,20 +297,19 @@ export function PrivateRouteEditor({
           onChange={(e) => setFields({ ...fields, description: e.target.value })}
         />
         <div className={initial.compaction_mode ? styles.pair : undefined}>
-          <div className={styles.vision}>
-            <label htmlFor="cc-vision">{text('vision')}</label>
-            <Select
-              id="cc-vision"
-              ariaLabel={text('vision')}
-              value={fields.vision_model}
-              options={models}
-              disabled={disabled}
-              onChange={(v) => setFields({ ...fields, vision_model: v })}
-            />
-            <div className={styles.note} role="status">
-              {text(unavailable ? 'vision_unavailable' : 'vision_hint')}
-            </div>
-          </div>
+          <Input
+            type="password"
+            label="API Key"
+            disabled={disabled}
+            value={key}
+            autoComplete="new-password"
+            spellCheck={false}
+            required={keyRequired}
+            placeholder={text(keyRequired ? 'required_key' : 'keep')}
+            onChange={(e) => setKey(e.target.value.trim())}
+            error={key && !keyOK ? text('bad_key') : undefined}
+            hint={text('scope')}
+          />
           {initial.compaction_mode && (
             <div className={styles.vision}>
               {settings.compaction_mode && (
@@ -250,19 +337,197 @@ export function PrivateRouteEditor({
             </div>
           )}
         </div>
-        <Input
-          type="password"
-          label="API Key"
-          disabled={disabled}
-          value={key}
-          autoComplete="new-password"
-          spellCheck={false}
-          required={keyRequired}
-          placeholder={text(keyRequired ? 'required_key' : 'keep')}
-          onChange={(e) => setKey(e.target.value.trim())}
-          error={key && !keyOK ? text('bad_key') : undefined}
-          hint={text('scope')}
-        />
+        <div className={styles.section}>
+          <div className={extended && visionOn ? styles.pair : undefined}>
+            {extended && (
+              <div className={styles.vision}>
+                <label htmlFor="vision-source">{text('vision_source')}</label>
+                <Select
+                  id="vision-source"
+                  ariaLabel={text('vision_source')}
+                  value={visionOn ? (fields.vision_source ?? 'codex') : 'off'}
+                  placeholder={fields.vision_source}
+                  options={[
+                    { value: 'off', label: text('vision_off') },
+                    ...sources.map((item) => ({ value: item.id, label: item.label })),
+                  ]}
+                  dropdownClassName={styles.options}
+                  disabled={disabled}
+                  onChange={selectSource}
+                />
+              </div>
+            )}
+            {custom ? (
+              <Input
+                id="cc-vision"
+                label={text('vision')}
+                value={fields.vision_model}
+                maxLength={160}
+                disabled={disabled}
+                required
+                error={fields.vision_model && !visionModelOK ? text('bad_model') : undefined}
+                onChange={(e) => updateVision({ vision_model: e.target.value })}
+              />
+            ) : (
+              (!extended || visionOn) && (
+                <div className={styles.vision}>
+                  <label htmlFor="cc-vision">{text('vision')}</label>
+                  <Select
+                    id="cc-vision"
+                    ariaLabel={text('vision')}
+                    value={fields.vision_model}
+                    options={models}
+                    dropdownClassName={styles.options}
+                    disabled={disabled || !models.length}
+                    onChange={(v) => updateVision({ vision_model: v })}
+                  />
+                </div>
+              )
+            )}
+          </div>
+          {(unavailable || !extended) && (
+            <div className={styles.note} role="status">
+              {text(unavailable ? 'vision_unavailable' : 'vision_hint')}
+            </div>
+          )}
+          {custom && (
+            <div className={styles.pair}>
+              <Input
+                id="vision-base"
+                type="url"
+                label={text('vision_base')}
+                value={fields.vision_base_url}
+                placeholder="https://api.example.com/v1"
+                required
+                disabled={disabled}
+                spellCheck={false}
+                hint={text(
+                  !keepKey && customVision(initial.vision_source) && id
+                    ? 'new_target'
+                    : 'public_https'
+                )}
+                error={fields.vision_base_url && !visionBaseOK ? text('bad_base') : undefined}
+                onChange={(e) =>
+                  updateVision(
+                    { vision_base_url: e.target.value },
+                    normalizeBase(e.target.value) === settings.vision_base_url ? visionKey : ''
+                  )
+                }
+              />
+              <Input
+                id="vision-key"
+                type="password"
+                label={text('vision_key')}
+                autoComplete="new-password"
+                spellCheck={false}
+                value={visionKey}
+                placeholder={text(keepKey ? 'keep' : 'required_key')}
+                required={!keepKey}
+                disabled={disabled}
+                error={
+                  visionKey && !visionKeyOK
+                    ? text(visionKey === key ? 'different_key' : 'bad_key')
+                    : undefined
+                }
+                onChange={(e) => updateVision({}, e.target.value.trim())}
+              />
+            </div>
+          )}
+          {extended && visionOn && (
+            <>
+              <div className={styles.pair}>
+                <div className={styles.vision}>
+                  <label htmlFor="vision-mode">{text('vision_mode')}</label>
+                  <Select
+                    id="vision-mode"
+                    ariaLabel={text('vision_mode')}
+                    value={fields.vision_mode ?? 'auto'}
+                    options={visionModes.map((value) => ({
+                      value,
+                      label: text('vision_' + value),
+                    }))}
+                    onChange={(v) =>
+                      updateVision({ vision_mode: visionModes.find((mode) => mode === v) })
+                    }
+                    disabled={disabled}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className={styles.test}
+                  disabled={disabled || !visionValid || unavailable || secretInFields}
+                  loading={testing}
+                  onClick={probe}
+                  data-testid="private-route-test-vision"
+                >
+                  {text('vision_test')}
+                </Button>
+              </div>
+              <div className={styles.note}>{text('vision_scope')}</div>
+              {result && (
+                <div className={styles.note} role="status">
+                  <strong>
+                    {source?.label} · {result.model} · {result.elapsed_ms} ms
+                  </strong>
+                  <div>{result.text}</div>
+                </div>
+              )}
+              {testError && (
+                <div className="error-box" role="alert">
+                  {text(testError)}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {extended && (
+          <div className={styles.section}>
+            <div className={styles.vision}>
+              <label htmlFor="route-backup">{text('backup')}</label>
+              <Select
+                id="route-backup"
+                ariaLabel={text('backup')}
+                value={fields.backup_route_id ?? ''}
+                options={[
+                  { value: '', label: text('no_backup') },
+                  ...candidates.map((r) => ({
+                    value: r.id,
+                    label: [r.alias, r.provider_name, r.upstream_model].join(' · '),
+                  })),
+                ]}
+                placeholder={text('bad_backup')}
+                dropdownClassName={styles.options}
+                disabled={disabled || referenced}
+                onChange={(value) => {
+                  if (value !== fields.backup_route_id)
+                    setFields({ ...fields, backup_route_id: value, use_backup: false });
+                }}
+              />
+            </div>
+            {backup && (
+              <SelectionCheckbox
+                label={t('private_routes.backup_confirm', {
+                  target: [backup.provider_name, backup.base_url, backup.upstream_model].join(
+                    ' · '
+                  ),
+                })}
+                checked={!!fields.use_backup}
+                disabled={disabled}
+                onChange={(use_backup) => setFields({ ...fields, use_backup })}
+              />
+            )}
+            <div className={styles.note}>
+              {text(
+                referenced
+                  ? 'backup_target'
+                  : fields.backup_route_id && !backup
+                    ? 'bad_backup'
+                    : 'backup_hint'
+              )}
+            </div>
+          </div>
+        )}
         {(secretInFields || error) && (
           <div className="error-box" role="alert">
             {text(secretInFields ? 'secret' : error)}
