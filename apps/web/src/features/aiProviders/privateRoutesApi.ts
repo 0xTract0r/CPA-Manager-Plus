@@ -3,6 +3,28 @@ import { apiClient } from '@/services/api/client';
 
 export const compactionModes = ['standard', 'structured', 'structured_recent'] as const;
 export type CompactionMode = (typeof compactionModes)[number];
+export const visionModes = ['auto', 'quick', 'detail'] as const;
+export type VisionSource = { id: string; label: string; models: string[] };
+export type VisionResult = { model: string; elapsed_ms: number; text: string };
+export type RouteTiming = {
+  route_id: string;
+  request_id: string;
+  started_at_ms: number;
+  total_ms: number;
+  vision_ms?: number;
+  ready_ms?: number;
+  connect_ms?: number;
+  tls_ms?: number;
+  write_ms?: number;
+  headers_ms?: number;
+  content_ms?: number;
+  text_ms?: number;
+  gap_ms?: number;
+  flush_ms?: number;
+  attempts?: number;
+  reused?: boolean;
+  failed?: boolean;
+};
 
 export type RouteSettings = {
   provider_name: string;
@@ -12,17 +34,24 @@ export type RouteSettings = {
   description: string;
   upstream_model: string;
   vision_model: string;
+  vision_source?: string;
+  vision_base_url?: string;
+  vision_mode?: (typeof visionModes)[number];
+  backup_route_id?: string;
+  use_backup?: boolean;
   disabled: boolean;
   compaction_mode?: CompactionMode;
 };
 
-export type PrivateRoute = RouteSettings & { id: string };
+export type PrivateRoute = RouteSettings & { id: string; vision_key_set?: boolean };
 export type RouteCatalog = {
   configured: boolean;
   revision: string;
   key_public: string;
   routes: PrivateRoute[];
   vision_models?: string[];
+  vision_sources?: VisionSource[];
+  timings?: RouteTiming[];
   legacyOnly?: boolean;
 };
 export type RouteChange =
@@ -31,7 +60,11 @@ export type RouteChange =
 
 const endpoint = '/config/private-routes';
 
-export function routeSettings(route?: PrivateRoute, clone = false): RouteSettings {
+export function routeSettings(
+  route?: PrivateRoute,
+  clone = false,
+  extended = route?.vision_source !== undefined || route?.backup_route_id !== undefined
+): RouteSettings {
   // Only an explicit capability from this gateway enables the editor.
   const mode = route?.compaction_mode;
   return {
@@ -42,12 +75,34 @@ export function routeSettings(route?: PrivateRoute, clone = false): RouteSetting
     description: route?.description ?? '',
     upstream_model: route?.upstream_model ?? '',
     vision_model: route?.vision_model ?? 'off',
+    ...(extended
+      ? {
+          vision_source: route?.vision_source || 'codex',
+          vision_base_url: route?.vision_base_url ?? '',
+          vision_mode: route?.vision_mode ?? 'auto',
+          backup_route_id: clone ? '' : (route?.backup_route_id ?? ''),
+          use_backup: !clone && !!route?.use_backup,
+        }
+      : {}),
     disabled: clone || (route?.disabled ?? false),
     ...(!clone && mode && compactionModes.includes(mode) ? { compaction_mode: mode } : {}),
   };
 }
 
 export const normalizeBase = (value: string) => value.trim().replace(/\/+$/, '');
+export const customVision = (source?: string) =>
+  source === 'custom-openai' || source === 'custom-anthropic';
+
+export function canKeepVisionKey(route: PrivateRoute | undefined, fields: RouteSettings) {
+  return (
+    !!route &&
+    route.vision_key_set !== false &&
+    customVision(route.vision_source) &&
+    route.vision_source === fields.vision_source &&
+    !!route.vision_base_url &&
+    normalizeBase(route.vision_base_url) === normalizeBase(fields.vision_base_url ?? '')
+  );
+}
 
 // The gateway independently validates the URL and the resolved destination.
 export function isPublicBase(value: string) {
@@ -124,17 +179,11 @@ export async function loadPrivateRoutes(): Promise<RouteCatalog> {
 
 // The gateway verifies the envelope against this exact revision, operation,
 // route ID and destination. No cleartext key enters the panel HTTP client.
-function wrapKey(
-  info: RouteCatalog,
-  change: Exclude<RouteChange, { action: 'delete' }>,
-  key: string
-) {
+function wrapKey(info: RouteCatalog, binding: string[], key: string) {
   const recipient = Uint8Array.from(atob(info.key_public), (c) => c.charCodeAt(0));
   const sender = nacl.box.keyPair();
   const nonce = nacl.randomBytes(nacl.box.nonceLength);
-  const plain = new TextEncoder().encode(
-    [info.revision, change.action, change.id, change.settings.base_url, key].join('\n')
-  );
+  const plain = new TextEncoder().encode([info.revision, ...binding, key].join('\n'));
   try {
     const sealed = nacl.box(plain, nonce, recipient, sender.secretKey);
     return btoa(String.fromCharCode(...sender.publicKey, ...nonce, ...sealed));
@@ -144,12 +193,61 @@ function wrapKey(
   }
 }
 
-export async function savePrivateRoute(info: RouteCatalog, change: RouteChange, key = '') {
+function visionEnvelope(
+  info: RouteCatalog,
+  action: 'create' | 'update' | 'test_vision',
+  id: string,
+  fields: RouteSettings,
+  key: string
+) {
+  if (!key) return {};
+  const { vision_source, vision_base_url } = fields;
+  if (!vision_source || !customVision(vision_source) || !vision_base_url) {
+    throw new Error('Missing custom vision destination');
+  }
+  return {
+    vision_key_box: wrapKey(info, [action, id, 'vision', vision_source, vision_base_url], key),
+  };
+}
+
+export async function testVision(info: RouteCatalog, id: string, fields: RouteSettings, key = '') {
+  if (!info.configured || info.legacyOnly || !Array.isArray(info.vision_sources)) {
+    throw new Error('Vision tests are unavailable');
+  }
+  const { vision_source, vision_model, vision_mode, vision_base_url } = fields;
+  const result = await apiClient.patch<VisionResult>(
+    endpoint,
+    {
+      revision: info.revision,
+      action: 'test_vision',
+      id,
+      settings: { vision_source, vision_model, vision_mode, vision_base_url },
+      ...visionEnvelope(info, 'test_vision', id, fields, key),
+    },
+    { timeout: 60000 }
+  );
+  if (!result?.model || typeof result.text !== 'string' || !Number.isFinite(result.elapsed_ms)) {
+    throw new Error('Invalid vision result');
+  }
+  return result;
+}
+
+export async function savePrivateRoute(
+  info: RouteCatalog,
+  change: RouteChange,
+  key = '',
+  visionKey = ''
+) {
   if (!info.configured || info.legacyOnly) throw new Error('Read-only route catalog');
   const body = {
     revision: info.revision,
     ...change,
-    ...(key && change.action !== 'delete' ? { key_box: wrapKey(info, change, key) } : {}),
+    ...(key && change.action !== 'delete'
+      ? { key_box: wrapKey(info, [change.action, change.id, change.settings.base_url], key) }
+      : {}),
+    ...(change.action !== 'delete'
+      ? visionEnvelope(info, change.action, change.id, change.settings, visionKey)
+      : {}),
   };
   const result = verifyCatalog(await apiClient.patch<RouteCatalog>(endpoint, body));
   if (!result.configured) throw new Error('Route binding missing');

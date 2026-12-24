@@ -13,9 +13,73 @@ import {
   type PrivateRoute,
   type RouteCatalog,
   type RouteChange,
+  type RouteTiming,
 } from './privateRoutesApi';
 import { PrivateRouteEditor, type RouteDraft } from './PrivateRouteEditor';
 import styles from './PrivateRoutes.module.scss';
+
+const milestones = [
+  'ready_ms',
+  'write_ms',
+  'headers_ms',
+  'content_ms',
+  'text_ms',
+  'flush_ms',
+] as const;
+const durations = ['vision_ms', 'connect_ms', 'tls_ms', 'gap_ms'] as const;
+
+function RouteDiagnostics({ timings }: { timings: RouteTiming[] }) {
+  const { t } = useTranslation();
+  const text = (key: string) => t('private_routes.' + key);
+  const recent = [...timings].sort((a, b) => b.started_at_ms - a.started_at_ms);
+  const slow = recent.filter((item) => item.failed || item.total_ms >= 30000);
+  const rows = slow.length ? slow.slice(0, 5) : recent.slice(0, 1);
+  if (!rows.length) return null;
+  return (
+    <details className={styles.diagnostics}>
+      <summary>
+        {slow.length ? t('private_routes.slow', { count: slow.length }) : text('latest')}
+        {' · '}
+        {rows[0].total_ms} ms
+      </summary>
+      {slow.length >= 2 && <p>{text('backup_advice')}</p>}
+      {rows.map((item) => {
+        const observed = milestones.filter((field) => item[field] != null);
+        const elapsed = durations.filter((field) => item[field] != null);
+        const last = observed.reduce<(typeof milestones)[number] | undefined>(
+          (prev, key) => (!prev || item[key]! >= item[prev]! ? key : prev),
+          undefined
+        );
+        return (
+          <div className={styles.sample} key={item.request_id + '-' + item.started_at_ms}>
+            <strong>
+              {new Date(item.started_at_ms).toLocaleString()} · {item.request_id} · {item.total_ms}{' '}
+              ms
+              {item.failed &&
+                ' · ' +
+                  text('failed') +
+                  (last ? ' · ' + text('last_stage') + ' ' + text(last) : '')}
+            </strong>
+            <div>
+              {[
+                ...elapsed.map((field) => text(field) + ' ' + item[field] + ' ms'),
+                ...(item.reused == null ? [] : [text(item.reused ? 'reused' : 'fresh')]),
+                ...(item.attempts == null ? [] : [text('attempts') + ' ' + item.attempts]),
+              ].join(' · ')}
+            </div>
+            {observed.length > 0 && (
+              <div>
+                {text('offsets')}
+                {' · '}
+                {observed.map((field) => text(field) + ' +' + item[field] + ' ms').join(' · ')}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </details>
+  );
+}
 
 export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refresh: number }) {
   const { t } = useTranslation();
@@ -60,6 +124,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
   const readOnly = !info?.configured || info.legacyOnly;
   const locked = disabled || busy || readOnly || error === 'stale';
   const routes = info?.routes ?? [];
+  const extended = Array.isArray(info?.vision_sources);
   const query = search.trim().toLowerCase();
   const matches = routes.filter((item) =>
     [item.alias, item.display_name, item.provider_name, item.base_url, item.upstream_model].some(
@@ -68,19 +133,19 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
   );
 
   function edit(route?: PrivateRoute, clone = false) {
-    const settings = routeSettings(route, clone);
+    const settings = routeSettings(route, clone, extended);
     setError('');
     setDraft({ id: clone ? '' : (route?.id ?? ''), initial: settings });
   }
 
-  async function save(change: RouteChange, key = '') {
+  async function save(change: RouteChange, key = '', visionKey = '') {
     if (locked || !info || saving.current) return;
     const id = ++request.current;
     saving.current = true;
     setBusy(true);
     setError('');
     try {
-      const saved = await savePrivateRoute(info, change, key);
+      const saved = await savePrivateRoute(info, change, key, visionKey);
       if (id !== request.current) return;
       setInfo(saved);
       setDraft(null);
@@ -89,7 +154,8 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
     } catch (e) {
       const status = (e as { status?: number }).status;
       if (id === request.current) {
-        setError(status === 409 ? 'stale' : status === 422 ? 'conflict' : 'save_error');
+        const conflict = (e as Error).message === 'backup_conflict' ? 'bad_backup' : 'conflict';
+        setError(status === 409 ? 'stale' : status === 422 ? conflict : 'save_error');
       }
     } finally {
       saving.current = false;
@@ -177,8 +243,27 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                   </span>
                   <span className={styles.note}>
                     {text('vision')} ·{' '}
-                    {item.vision_model === 'off' ? text('vision_off') : item.vision_model}
+                    {item.vision_model === 'off'
+                      ? text('vision_off')
+                      : extended
+                        ? [
+                            info?.vision_sources?.find(
+                              (s) => s.id === (item.vision_source || 'codex')
+                            )?.label ||
+                              item.vision_source ||
+                              'Codex',
+                            item.vision_model,
+                            text('vision_' + (item.vision_mode || 'auto')),
+                          ].join(' · ')
+                        : item.vision_model}
                   </span>
+                  {item.backup_route_id && (
+                    <span className={styles.note}>
+                      {text(item.use_backup ? 'using_backup' : 'backup')} ·{' '}
+                      {routes.find((r) => r.id === item.backup_route_id)?.alias ??
+                        text('bad_backup')}
+                    </span>
+                  )}
                   {item.compaction_mode && (
                     <span className={styles.note}>
                       {text('compaction')} · {text('mode_' + item.compaction_mode)}
@@ -196,7 +281,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                         void save({
                           action: 'update',
                           id: item.id,
-                          settings: { ...routeSettings(item), disabled: !enabled },
+                          settings: { ...routeSettings(item, false, extended), disabled: !enabled },
                         })
                       }
                     />
@@ -235,15 +320,18 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                     </>
                   )}
                 </div>
+                {info?.timings && (
+                  <RouteDiagnostics timings={info.timings.filter((r) => r.route_id === item.id)} />
+                )}
               </article>
             ))}
           </>
         )}
       </Card>
-      {draft && (
+      {draft && info && (
         <PrivateRouteEditor
           draft={draft}
-          visionModels={info?.vision_models}
+          info={info}
           busy={busy}
           disabled={locked}
           error={error}
