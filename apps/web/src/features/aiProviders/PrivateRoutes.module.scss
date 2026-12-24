@@ -113,6 +113,47 @@
   gap: 12px;
 }
 
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--border-color);
+  padding-top: $spacing-md;
+  overflow-wrap: anywhere;
+}
+
+.options [role='option'] {
+  overflow-wrap: anywhere;
+}
+
+.test {
+  align-self: end;
+  min-height: 40px;
+  white-space: normal;
+}
+
+.diagnostics {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+
+  summary {
+    cursor: pointer;
+  }
+}
+
+.sample {
+  margin-top: $spacing-sm;
+  padding: $spacing-sm $spacing-md;
+  background: var(--surface-subtle);
+  border-radius: $radius-sm;
+
+  strong {
+    color: var(--text-primary);
+  }
+}
+
 .form,
 .panel {
   :global(.form-group) {

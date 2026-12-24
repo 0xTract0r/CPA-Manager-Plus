@@ -2,10 +2,12 @@ import nacl from 'tweetnacl';
 import { describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/services/api/client';
 import {
+  canKeepVisionKey,
   isPublicBase,
   loadPrivateRoutes,
   routeSettings,
   savePrivateRoute,
+  testVision,
   visionChoices,
 } from './privateRoutesApi';
 
@@ -51,6 +53,118 @@ describe('private routes', () => {
       'https://api.example.com/v1//models',
     ])
       expect(isPublicBase(invalid), invalid).toBe(false);
+  });
+
+  it('preserves advertised settings without copying backup consent or secret fields', () => {
+    const legacy = { ...routeSettings(), id: 'legacy', vision_model: 'gpt-6-luna' };
+    expect(routeSettings(legacy)).not.toHaveProperty('vision_source');
+    expect(routeSettings(legacy, false, true)).toMatchObject({
+      vision_source: 'codex',
+      vision_model: legacy.vision_model,
+      vision_mode: 'auto',
+      backup_route_id: '',
+      use_backup: false,
+    });
+    const saved = {
+      ...legacy,
+      vision_source: 'custom-anthropic',
+      vision_model: 'example-1',
+      vision_mode: 'detail' as const,
+      vision_base_url: 'https://vision.example/v1',
+      vision_key_set: true,
+      vision_api_key: 'must-not-copy',
+      backup_route_id: 'other',
+      use_backup: true,
+    };
+    const edited = routeSettings(saved);
+    expect(edited).toMatchObject({
+      vision_mode: 'detail',
+      backup_route_id: 'other',
+      use_backup: true,
+    });
+    const copy = routeSettings(saved, true);
+    expect(copy).toMatchObject({ backup_route_id: '', use_backup: false, disabled: true });
+    expect(copy).not.toHaveProperty('vision_key_set');
+    expect(copy).not.toHaveProperty('vision_api_key');
+    expect(canKeepVisionKey(undefined, copy)).toBe(false);
+    expect(canKeepVisionKey(saved, edited)).toBe(true);
+    expect(canKeepVisionKey({ ...saved, vision_key_set: false }, edited)).toBe(false);
+    expect(canKeepVisionKey(saved, { ...edited, vision_source: 'custom-openai' })).toBe(false);
+    expect(canKeepVisionKey(saved, { ...edited, vision_base_url: 'https://new.example/v1' })).toBe(
+      false
+    );
+  });
+
+  it('seals the independent vision key for each action and sends no chat fields in probes', async () => {
+    const keys = nacl.box.keyPair();
+    const info = {
+      configured: true,
+      key_public: btoa(String.fromCharCode(...keys.publicKey)),
+      revision: 'revision-2',
+      vision_sources: [{ id: 'custom-openai', label: 'OpenAI', models: [] }],
+      routes: [],
+    };
+    const vision = {
+      vision_source: 'custom-openai',
+      vision_mode: 'quick' as const,
+      vision_base_url: 'https://image.example/v1',
+      vision_model: 'sample-model',
+    };
+    const settings = { ...routeSettings(), base_url: 'https://text.example/v1', ...vision };
+    const result = { model: 'sample-model', elapsed_ms: 100, text: 'sample' };
+    const key = 'test-image-credential';
+    const mock = vi.mocked(apiClient.patch);
+    for (const action of ['create', 'update', 'test_vision'] as const) {
+      const id = action === 'create' ? '' : 'demo';
+      if (action === 'test_vision') {
+        mock.mockResolvedValueOnce(result);
+        await expect(testVision(info, id, settings, key)).resolves.toEqual(result);
+      } else {
+        mock.mockResolvedValueOnce(info);
+        await savePrivateRoute(info, { action, id, settings }, 'test-chat-credential', key);
+      }
+      const [endpoint, body] = mock.mock.calls[mock.mock.calls.length - 1];
+      expect(endpoint).toBe('/config/private-routes');
+      expect(JSON.stringify(body)).not.toContain(key);
+      expect(JSON.stringify(body)).not.toContain('test-chat-credential');
+      if (action === 'test_vision') {
+        expect(body).toEqual({
+          revision: info.revision,
+          action,
+          id,
+          settings: vision,
+          vision_key_box: expect.any(String),
+        });
+      } else {
+        expect(body).toHaveProperty('key_box');
+      }
+      const data = Uint8Array.from(atob((body as { vision_key_box: string }).vision_key_box), (v) =>
+        v.charCodeAt(0)
+      );
+      const plain = nacl.box.open(
+        data.slice(56),
+        data.slice(32, 56),
+        data.slice(0, 32),
+        keys.secretKey
+      );
+      expect(new TextDecoder().decode(plain!)).toBe(
+        [
+          info.revision,
+          action,
+          id,
+          'vision',
+          vision.vision_source,
+          vision.vision_base_url,
+          key,
+        ].join('\n')
+      );
+    }
+    mock.mockResolvedValueOnce(result);
+    await testVision(info, 'demo', settings);
+    expect(mock.mock.calls[mock.mock.calls.length - 1][1]).not.toHaveProperty('vision_key_box');
+    await expect(testVision({ ...info, vision_sources: undefined }, '', settings)).rejects.toThrow(
+      'unavailable'
+    );
   });
 
   it('binds each sealed key to revision, operation, route ID and target URL', async () => {
