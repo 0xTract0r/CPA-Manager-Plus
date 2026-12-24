@@ -142,7 +142,7 @@ describe('accountOverviewState', () => {
     });
   });
 
-  it('resolves masked and full account labels with full account tooltip text', () => {
+  it('keeps raw identity out of masked labels and tooltips', () => {
     const row = createAccountRow({
       account: 'very-long-account-name@example.com',
       displayAccount: 'very-long-account-name@example.com',
@@ -151,15 +151,28 @@ describe('accountOverviewState', () => {
 
     expect(resolveAccountDisplayText(row, 'masked')).toMatchObject({
       primary: 'ver***@example.com',
-      fullAccount: 'very-long-account-name@example.com',
+      fullAccount: 'ver***@example.com',
     });
-    expect(resolveAccountDisplayText(row, 'masked').title).toContain(
+    expect(resolveAccountDisplayText(row, 'masked').title).not.toContain(
       'very-long-account-name@example.com'
     );
     expect(resolveAccountDisplayText(row, 'full')).toMatchObject({
       primary: 'very-long-account-name@example.com',
       fullAccount: 'very-long-account-name@example.com',
     });
+  });
+
+  it('hides a note used as the fallback account in the overview', () => {
+    const row = createAccountRow({
+      account: 'private-alias',
+      displayAccount: 'private-alias',
+      accountMasked: 'private-alias',
+      authLabels: ['private-alias'],
+    });
+    expect(resolveAccountDisplayText(row, 'masked')).toEqual({
+      primary: '••••', secondary: '', fullAccount: '••••', title: '••••',
+    });
+    expect(resolveAccountDisplayText(row, 'full').primary).toBe('private-alias');
   });
 
   it('keeps channel labels primary while switching account secondary text', () => {
@@ -170,8 +183,8 @@ describe('accountOverviewState', () => {
     });
 
     expect(resolveAccountDisplayText(row, 'masked')).toMatchObject({
-      primary: 'Primary Channel',
-      secondary: 'acc***@example.com',
+      primary: 'acc***@example.com',
+      secondary: '',
     });
     expect(resolveAccountDisplayText(row, 'full')).toMatchObject({
       primary: 'Primary Channel',

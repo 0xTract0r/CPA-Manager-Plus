@@ -1,0 +1,108 @@
+.line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 16px;
+  > span {
+    min-width: 0;
+  }
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 2px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 550;
+  line-height: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  &[data-mode='luna'] {
+    color: #285485;
+    background: #dce8f4;
+  }
+  &[data-mode='synced'] {
+    color: #196343;
+    background: #d8f1e5;
+  }
+  &[data-mode='pending'] {
+    color: var(--text-secondary);
+    background: var(--surface-subtle);
+  }
+  &[data-mode='manual'] {
+    color: #79501d;
+    background: #f6e6c7;
+  }
+  &:hover,
+  &:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 0;
+  }
+}
+:global([data-theme='dark']) .tag {
+  &[data-mode='luna'] {
+    color: #bedbff;
+    background: #243e5e;
+  }
+  &[data-mode='synced'] {
+    color: #a4e8c8;
+    background: #193e33;
+  }
+  &[data-mode='manual'] {
+    color: #ffdaa1;
+    background: #49361d;
+  }
+}
+.stack {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  grid-template-columns: minmax(0, 1fr);
+  small {
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+  input[type='file'] {
+    display: block;
+    max-width: 100%;
+    margin-top: 6px;
+    font-size: 13px;
+  }
+}
+.current {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.switcher {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  button {
+    flex: 1;
+    border-radius: 7px;
+    font: inherit;
+    border: 0;
+    padding: 5px;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  button[aria-pressed='true'] {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 3px #0002;
+  }
+}

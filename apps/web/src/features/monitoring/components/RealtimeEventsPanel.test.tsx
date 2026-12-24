@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccountDisplayMode } from '@/features/monitoring/accountOverviewState';
 import type { MonitoringEventRow } from '@/features/monitoring/hooks/useMonitoringData';
 import { formatInUtc8 } from '@/utils/datetime';
+import { calculateCost, calculateCostIfPriced } from '@/utils/usage';
 import styles from '../MonitoringCenterPage.module.scss';
 import { hasOverflowingContent } from './contentTooltip';
 import {
@@ -16,8 +17,6 @@ const t = ((key: string, options?: Record<string, unknown>) => {
   const messages: Record<string, string> = {
     'common.loading': 'Loading',
     'common.copy': 'Copy',
-    'common.yes': 'Yes (i18n)',
-    'common.no': 'No (i18n)',
     'monitoring.account_overview_account_display_masked': 'Masked',
     'monitoring.account_overview_account_display_full': 'Full',
     'monitoring.account_overview_show_full_accounts_hint': 'Show full accounts',
@@ -31,8 +30,23 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.column_model': 'Model',
     'monitoring.column_output_tps': 'TPS',
     'monitoring.column_source_api_key': 'Source / API Key',
+    'monitoring.column_source_conversation': 'Source / conversation',
+    'monitoring.conversation': 'Conversation',
+    'monitoring.source': 'Source',
+    'monitoring.input_tokens': 'Input tokens',
+    'monitoring.input_tokens_short': 'Input',
+    'monitoring.output_tokens': 'Output tokens',
+    'monitoring.output_tokens_short': 'Output',
+    'monitoring.reasoning_tokens': 'Reasoning tokens',
+    'monitoring.realtime_total_tokens_label': 'Total',
+    'monitoring.realtime_cache_hit': 'Hit',
+    'monitoring.realtime_cache_miss': 'Miss',
+    'monitoring.realtime_input_total': 'Total input',
+    'monitoring.realtime_raw_value': 'raw',
+    'monitoring.realtime_first_response_short': 'First response',
+    'monitoring.realtime_first_response_hint':
+      'Measured first response-body bytes, not visible text.',
     'monitoring.column_success_rate': 'Success',
-    'monitoring.column_success_rate_short': 'Success Rate',
     'monitoring.column_time': 'Time',
     'monitoring.column_type': 'Type',
     'monitoring.filter_low_cache_hit_rate': 'Low Cache Hit Only',
@@ -49,24 +63,9 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.elapsed_short': 'Elapsed',
     'monitoring.executor_type_short': 'Executor',
     'monitoring.fail_status_code_short': 'HTTP',
-    'monitoring.header_should_retry': 'Should retry',
     'monitoring.filter_account': 'Account',
     'monitoring.filter_status_failed': 'Failed only',
     'monitoring.filter_provider': 'Provider',
-    'monitoring.client_ip': 'Client IP',
-    'monitoring.x_forwarded_for_unverified': 'Forwarded chain (unverified)',
-    'monitoring.user_agent': 'User-Agent',
-    'monitoring.request_metadata': 'Request metadata',
-    'monitoring.cached_tokens': 'Cached Tokens',
-    'monitoring.cache_read_tokens': 'Cache Read Tokens',
-    'monitoring.cache_creation_tokens': 'Cache Creation Tokens',
-    'monitoring.realtime_usage_total_label': 'Total',
-    'monitoring.realtime_usage_input_label': 'Input',
-    'monitoring.realtime_usage_output_label': 'Output',
-    'monitoring.realtime_usage_reasoning_label': 'Reasoning',
-    'monitoring.realtime_usage_cached_label': 'Cached',
-    'monitoring.realtime_usage_cache_read_label': 'Cache Read',
-    'monitoring.realtime_usage_cache_creation_label': 'Cache Creation',
     'monitoring.load_more_events': 'Load more',
     'monitoring.log_rows': 'Rows',
     'monitoring.no_more_events': 'No more events',
@@ -90,7 +89,6 @@ const t = ((key: string, options?: Record<string, unknown>) => {
       'Line 1, "Reasoning: xxx", is the reasoning effort; line 2, "Service: xxx", is the requested service tier. Missing values show as "—".',
     'monitoring.recent_failures': 'Failures',
     'monitoring.recent_status': 'Recent',
-    'monitoring.recent_status_short': 'Recent Status',
     'monitoring.realtime_api_key_hash': 'API Key hash',
     'monitoring.realtime_api_key_label': 'API Key',
     'monitoring.realtime_api_key_masked': 'Masked key',
@@ -109,33 +107,20 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.request_status': 'Status',
     'monitoring.result_failed': 'Failed',
     'monitoring.result_success': 'Success',
-    'monitoring.provider_usage_xai_exhausted': 'xAI included free usage exhausted',
-    'monitoring.provider_usage_remaining': 'Remaining',
-    'monitoring.provider_usage_overage': 'Overage',
-    'monitoring.provider_usage_rolling_24h': 'Rolling 24-hour window',
-    'monitoring.provider_usage_estimated_recovery': 'Estimated recovery',
-    'monitoring.provider_rate_limit': 'API rate limit',
-    'monitoring.provider_rate_limit_requests': 'Requests',
-    'monitoring.provider_rate_limit_tokens': 'Tokens',
-    'monitoring.provider_data_policy': 'Data policy',
-    'monitoring.provider_zero_retention': 'Zero retention',
     'monitoring.service_tier_short': 'Tier',
-    'monitoring.request_service_tier_short': 'Requested tier',
-    'monitoring.response_service_tier_short': 'Reported tier',
     'monitoring.this_call_cost': 'Cost',
+    'monitoring.cost_unpriced': 'Unpriced',
     'monitoring.this_call_usage': 'Usage',
     'monitoring.ttft_short': 'TTFT',
+    'monitoring.timing': 'Timing',
+    'monitoring.realtime_total_duration': 'Total time',
+    'monitoring.realtime_output_speed_hint': 'Output tokens per second including wait time.',
+    'monitoring.realtime_compact_usage_hint': 'Input misses, cache hits and output.',
     'performance.traceTitle': 'Request trace and streaming',
+    'monitoring.name_import': 'Import titles',
+    'usage_analytics.export': 'Export',
     'usage_stats.export_csv': 'Export CSV',
     'usage_stats.export_json': 'Export JSON',
-    'monitoring.model_mismatch': 'Model mismatch',
-    'monitoring.requested_model': 'Requested model',
-    'monitoring.resolved_model': 'Routed model',
-    'monitoring.response_model': 'Response model',
-    'monitoring.session_id': 'Session ID (i18n)',
-    'monitoring.parent_session_id': 'Parent session ID (i18n)',
-    'monitoring.generate': 'Generate (i18n)',
-    'monitoring.stream': 'Stream (i18n)',
   };
   let message = messages[key] ?? key;
   if (options) {
@@ -199,7 +184,7 @@ const baseRow = (overrides: Partial<PanelRow> = {}): PanelRow => ({
   statsIncluded: true,
   latencyMs: 1500,
   ttftMs: 500,
-  tokensPerSecond: 13.3,
+  tokensPerSecond: 20,
   inputTokens: 10,
   outputTokens: 20,
   reasoningTokens: 3,
@@ -271,6 +256,7 @@ const renderActions = (
       lowCacheHitRateThreshold={0.3}
       accountDisplayMode={overrides.accountDisplayMode ?? 'masked'}
       exportRows={overrides.exportRows ?? [baseRow()]}
+      onSaveTitles={noop}
       hasPrices={overrides.hasPrices ?? false}
       t={t}
       onToggleFailedOnly={noop}
@@ -327,8 +313,6 @@ describe('RealtimeEventsPanel', () => {
         executorType: 'codex',
         reasoningEffort: 'medium',
         serviceTier: 'priority',
-        requestServiceTier: 'priority',
-        responseServiceTier: 'default',
         cacheReadTokens: 4,
         cacheCreationTokens: 1,
         failStatusCode: 429,
@@ -342,16 +326,8 @@ describe('RealtimeEventsPanel', () => {
       /<th><span class="[^"]*tableHeaderWithInfo[^"]*"><span>Reasoning \/ Tier<\/span>/
     );
     expect(markup).toContain('>TPS</th>');
-    expect(markup).toContain(styles.realtimeNumericColumn);
-    expect(markup).toContain(styles.realtimeLatencyColumn);
-    expect(markup).toContain(styles.realtimeTimeColumn);
-    expect(markup.match(new RegExp(styles.realtimeNumericColumn, 'g'))).toHaveLength(10);
-    expect(markup).not.toContain(styles.realtimeSettingsColumn);
-    expect(markup).toContain('>Recent Status</th>');
-    expect(markup).toContain('Success Rate');
-    expect(markup).toContain(styles.tableHeaderWithInfo);
     expect(markup).toContain('Source / API Key');
-    expect(markup).not.toContain('<small>Executor: codex</small>');
+    expect(markup).not.toContain('>Executor: codex<');
     expect(markup).not.toContain('Executor: codex');
     // 两行都带标签、都恒显："思考: medium" / "服务: priority"（仿上游 formatOptionalText）。
     // 单元格原生 title 兜底仍显示 "Effort: x · Tier: y"(固定英文标签，与显示标签无关)。
@@ -370,8 +346,7 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).not.toContain('Resolved');
     expect(markup).not.toContain('POST /v1/chat/completions');
     expect(markup).toContain('Failed');
-    expect(markup).toContain('Elapsed');
-    expect(markup).toContain('>TTFT</th>');
+    expect(markup).toMatch(/First response[\s\S]*?Elapsed/);
     expect(markup).toContain('500 ms');
     expect(markup).toContain('Elapsed');
     expect(markup).toContain('1.5 s');
@@ -400,7 +375,7 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).toContain('rate limit exceeded');
   });
 
-  it('renders a "view raw request" trigger in the source cell when the row carries a request_id', () => {
+  it('renders a "view raw request" trigger in the status cell when the row carries a request_id', () => {
     const markup = renderPanel(baseRow({ requestId: 'req-trace-42' }));
 
     expect(markup).toContain('View raw request');
@@ -410,8 +385,8 @@ describe('RealtimeEventsPanel', () => {
     );
     // 有 request_id 时不应显示「不可溯源」占位。
     expect(markup).not.toContain('Not traceable');
-    // 触发按钮嵌在 source 单元格里，使用原有来源列（全表共 14 列）。
-    expect(markup.match(/<col\b/g)).toHaveLength(14);
+    // 触发按钮嵌在 status 单元格里，不新增列(推理/服务合并为单列后共 13 列)。
+    expect(markup.match(/<col\b/g)).toHaveLength(13);
   });
 
   it('marks the row as not traceable (not blank) when the request_id is missing', () => {
@@ -420,14 +395,14 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).toContain('Not traceable');
     expect(markup).toContain(styles.realtimeRequestLogUntraceable);
     expect(markup).not.toContain('View raw request');
-    expect(markup.match(/<col\b/g)).toHaveLength(14);
+    expect(markup.match(/<col\b/g)).toHaveLength(13);
   });
 
   it('renders safe defaults when optional usage fields are missing', () => {
     const markup = renderPanel(baseRow({ reasoningTokens: 0 }));
 
     expect(markup).toContain('<colgroup>');
-    expect(markup.match(/<col\b/g)).toHaveLength(14);
+    expect(markup.match(/<col\b/g)).toHaveLength(13);
     expect(markup).toMatch(
       /<th><span class="[^"]*tableHeaderWithInfo[^"]*"><span>Reasoning \/ Tier<\/span>/
     );
@@ -442,7 +417,7 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).toMatch(
       /<span class="[^"]*realtimeServiceValue[^"]*">Service: —<\/span><\/div>/
     );
-    expect(markup).toMatch(/>TTFT<\/th><th[^>]+>Elapsed<\/th>/);
+    expect(markup).toMatch(/First response[\s\S]*?Elapsed/);
     expect(markup).toContain(expectedDate);
     expect(markup).toContain(expectedTime);
     // 细分缓存字段(cacheReadTokens/cacheCreationTokens)全为 0 但 legacy cachedTokens=5 时，
@@ -464,12 +439,6 @@ describe('RealtimeEventsPanel', () => {
     expect(markup).not.toContain('HTTP');
   });
 
-  it('keeps realtime request estimated cost at three decimal places', () => {
-    const markup = renderPanel(baseRow({ totalCost: 0.1264 }), { hasPrices: true });
-
-    expect(markup).toContain('$0.126');
-  });
-
   it('renders API key alias inside the source cell without adding another column', () => {
     const markup = renderPanel(
       baseRow({
@@ -477,7 +446,8 @@ describe('RealtimeEventsPanel', () => {
         apiKeyLabel: 'Team A',
         apiKeyMasked: 'sk-...cdef',
         executorType: 'codex',
-      })
+      }),
+      { accountDisplayMode: 'full' }
     );
 
     expect(markup).toContain('<th>Source / API Key</th>');
@@ -521,9 +491,11 @@ describe('RealtimeEventsPanel', () => {
     const maskedMarkup = renderPanel(row, { accountDisplayMode: 'masked' });
     const fullMarkup = renderPanel(row, { accountDisplayMode: 'full' });
 
-    expect(maskedMarkup).toContain('>生产主账号</span>');
+    expect(maskedMarkup).not.toContain('生产主账号');
+    expect(maskedMarkup).not.toContain('operator.long@example.com');
     expect(maskedMarkup).toContain('>op***@example.com</span>');
-    expect(maskedMarkup).toContain('API Key: Team A');
+    expect(maskedMarkup).toContain('API Key: ******');
+    expect(maskedMarkup).not.toContain('Team A');
     expect(fullMarkup).toContain('>operator.long@example.com</span>');
     expect(fullMarkup).toContain(styles.realtimeSourcePrimary);
     expect(fullMarkup).toContain(styles.realtimeSourceCell);
@@ -531,15 +503,336 @@ describe('RealtimeEventsPanel', () => {
     expect(fullMarkup).toContain(styles.realtimeApiKeyLine);
 
     const noteIndex = fullMarkup.indexOf('生产主账号');
-    const emailIndex = fullMarkup.indexOf('operator.long@example.com');
+    const emailIndex = fullMarkup.indexOf('>operator.long@example.com</span>');
     const apiKeyIndex = fullMarkup.indexOf('API Key: Team A');
     const traceIndex = fullMarkup.indexOf('Request trace and streaming');
     const rawRequestIndex = fullMarkup.indexOf('View raw request');
     expect(noteIndex).toBeGreaterThan(-1);
     expect(noteIndex).toBeLessThan(emailIndex);
-    expect(emailIndex).toBeLessThan(apiKeyIndex);
-    expect(apiKeyIndex).toBeLessThan(traceIndex);
     expect(traceIndex).toBeLessThan(rawRequestIndex);
+    expect(apiKeyIndex).toBeLessThan(traceIndex);
+    expect(emailIndex).toBeLessThan(apiKeyIndex);
+    expect(fullMarkup).toContain(styles.realtimeRequestActions);
+    expect(fullMarkup).toContain('aria-label="Request trace and streaming"');
+    expect(fullMarkup).toContain('aria-label="View raw request"');
+  });
+
+  it('keeps the original source identity, with conversation context under the model and diagnosis by status', () => {
+    const markup = renderPanel(
+      baseRow({ accountNote: '生产主账号', conversationTitle: '并发对话 A', requestId: 'req-a' }),
+      { accountDisplayMode: 'full' }
+    );
+    const cells = markup.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+    expect(cells).toHaveLength(13);
+    expect(cells[0]).toContain('生产主账号');
+    expect(cells[0]).not.toContain('并发对话 A');
+    expect(cells[2]).toContain('client-gpt');
+    expect(cells[2]).toContain('Conversation: 并发对话 A');
+    expect(cells[0]).not.toContain('<button');
+    expect(cells[0]).not.toContain('request-trace');
+    expect(cells[5]).toContain('Success');
+    expect(cells[5]).toContain('aria-label="Request trace and streaming"');
+    expect(cells[5]).toContain('aria-label="View raw request"');
+  });
+
+  it('matches prices per request, preserving explicit zero, aliases and built-in prices', () => {
+    const detail = { __modelName: 'alias', __resolvedModel: 'resolved', tokens: { input_tokens: 1 } };
+    const price = { prompt: 3, completion: 7, cache: 0 };
+    const prices = { other: price };
+    expect(calculateCostIfPriced(detail, prices)).toBeNull();
+    expect(calculateCost(detail, prices)).toBe(0);
+    expect(calculateCostIfPriced(detail, { alias: price })).toBeCloseTo(0.000003, 8);
+    expect(calculateCostIfPriced(detail, {
+      alias: price,
+      resolved: { ...price, promptConfigured: true, prompt: 0 },
+    })).toBe(0);
+    const fallback = { ...detail, __resolvedModel: 'codex/gpt-5.6-terra' };
+    expect(calculateCostIfPriced(fallback, {})).toBeCloseTo(0.0000025, 8);
+  });
+
+  it('distinguishes zero, sub-cent and unpriced rows and exposes six-digit details', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const cell = (totalCost: number, costPriced = true, hasPrices = false) =>
+        renderPanel(baseRow({ totalCost, costPriced }), { hasPrices })
+          .match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g)?.pop();
+      expect(cell(0, false, true)).toContain('Unpriced');
+      expect(cell(0, false, true)).not.toContain('$0.00');
+      expect(cell(0)).toContain('>$0.00<');
+      expect(cell(0.01)).toContain('>$0.01<');
+      expect(cell(0.009999)).toContain('>&lt;$0.01<');
+      expect(cell(0.009999)).toContain('>$0.009999<');
+      expect(cell(0.0000001)).toContain('>&lt;$0.000001<');
+      expect(cell(0.0000001)).not.toContain('>$0.00<');
+      expect(cell(0.2443218)).toContain('>$0.24<');
+      expect(cell(0.2443218)).toContain('>$0.244322<');
+      expect(cell(0.2443218)).toMatch(/data-overflow-tooltip="cost"[^>]*tabindex="0"/);
+      vi.stubGlobal('window', { location: { search: '?density_preview=classic' } });
+      expect(cell(0.001, true, true)).toContain('title="$0.00">$0.00<');
+      expect(cell(0.001)).toContain('>--<');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('groups first response, elapsed seconds and average TPS in the compact timing column', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const timing = (row: PanelRow) =>
+        renderPanel(row).split('data-testid="realtime-timing">')[1].split('</div>')[0];
+      const example = timing(baseRow({ ttftMs: 3483, latencyMs: 5224, tokensPerSecond: 196 / 5.224 }));
+      expect(example).toMatch(/TTFT.*goodText.*3.483 s.*Total time.*5.224 s.*TPS.*37.5/);
+      expect(timing(baseRow({ ttftMs: 5000 }))).toMatch(/warnText.*5.000 s/);
+      expect(timing(baseRow({ ttftMs: 10000 }))).toMatch(/badText.*10.000 s/);
+      const failed = timing(baseRow({ failed: true, ttftMs: null, latencyMs: 420, tokensPerSecond: null }));
+      expect(failed).toMatch(/TTFT.*--.*Total time.*0.420 s.*TPS.*--/);
+      expect(failed).not.toMatch(/goodText|warnText|badText|timingTotal|timingSpeed/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses disjoint unrounded token counts for the ruler and omits empty segments', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const usage = (row: PanelRow) =>
+        renderPanel(row).split('data-testid="compact-usage">')[1].split('</div>')[0];
+      const weights = (row: PanelRow) =>
+        Array.from(usage(row).matchAll(/flex-grow:(\d+)/g), (match) => Number(match[1]));
+      // Claude 的输入不含缓存，写入算未命中。推理量不再叠加到输出。
+      const claude = baseRow({
+        model: 'claude-sonnet', inputTokens: 100, cacheCreationTokens: 5,
+        cacheReadTokens: 351440, cachedTokens: 351445, outputTokens: 1,
+      });
+      expect(weights(claude)).toEqual([105, 351440, 1]);
+      expect(usage(claude)).toContain('351.4K');
+      expect(weights(baseRow({ cachedTokens: 0 }))).toEqual([10, 20]);
+      expect(weights(baseRow({ cachedTokens: 10 }))).toEqual([10, 20]);
+      const empty = baseRow({
+        failed: true, inputTokens: 0, cachedTokens: 0, outputTokens: 0, totalTokens: 0,
+      });
+      expect(usage(empty)).not.toContain('token-ruler');
+      expect(renderPanel(empty, { lowCacheHitRateOnly: true })).toContain('colSpan="12"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('defaults to compact identity and labeled cache totals on a remote host', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: 'monitor.example.com', search: '' },
+    });
+    try {
+      const markup = renderPanel(
+        baseRow({
+          accountNote: '生产主账号',
+          provider: 'codex',
+          conversationTitle: '并发对话 A',
+          apiKeyLabel: 'Team A',
+          apiKeyHash: 'abc123',
+          inputTokens: 77460,
+          outputTokens: 252,
+          totalTokens: 77712,
+          cachedTokens: 76800,
+          cacheReadTokens: 76800,
+        }),
+        { accountDisplayMode: 'full' }
+      );
+      const cells = markup.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+      expect(cells).toHaveLength(12);
+      // 紧凑列序：时间 → 来源/账号、Key 与对话 → 模型 → 其余指标。
+      expect(cells[0]).toMatch(/\d{4}-\d{2}-\d{2}/);
+      expect(cells[0]).not.toContain('生产主账号');
+      expect(cells[1]).toContain('生产主账号');
+      expect(cells[1]).not.toContain('user@example.com');
+      expect(cells[1]).not.toContain('>·<');
+      expect(cells[1]).toContain('API Key: Team A');
+      expect(cells[1]).toContain('Conversation: 并发对话 A');
+      expect(cells[1].indexOf('生产主账号')).toBeLessThan(cells[1].indexOf('API Key: Team A'));
+      expect(cells[1].indexOf('API Key: Team A')).toBeLessThan(cells[1].indexOf('Conversation: 并发对话 A'));
+      expect(cells[1]).not.toContain('codex');
+      expect(cells[2]).toMatch(/client-gpt[\s\S]*gpt-5\.4[\s\S]*data-testid="realtime-provider"[^>]*>codex</);
+      expect(cells[2]).not.toContain('并发对话 A');
+      const headers = (markup.match(/<th(?: [^>]*)?>[\s\S]*?<\/th>/g) ?? []).map((cell) =>
+        cell.replace(/<[^>]+>/g, '')
+      );
+      expect(headers).toHaveLength(12);
+      expect(headers[0]).toContain('Time');
+      expect(headers[1]).toContain('Source / API Key / Conversation');
+      expect(headers[2]).toContain('Model');
+      expect(markup.match(/<col\b/g)).toHaveLength(12);
+      expect(headers[8]).toContain('Timing');
+      expect(headers[9]).toMatch(/Token.*I Miss.*C Hit.*O Output/);
+      expect(cells[8]).toContain('>TPS<');
+      expect(cells[9]).toContain('Total 77.7K');
+      expect(cells[9]).toContain('Input 77.5K');
+      expect(cells[9]).toMatch(/>I<\/b>660.*>C<\/b>76,800.*>O<\/b>252/);
+      expect(cells[9]).toMatch(/flex-grow:660.*flex-grow:76800.*flex-grow:252/);
+      expect(cells[9]).toContain('I · Miss: 660');
+      expect(cells[9]).toContain('C · Hit: 76,800');
+      expect(cells[9]).toContain('O · Output tokens: 252');
+      expect(cells[9]).toContain('Reasoning tokens: 3');
+      expect(cells[9]).toContain('Create: 0');
+      expect(cells[9]).toContain('77,712');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['', '?density_preview=classic'])('hides note-only account aliases in %s', (search) => {
+    vi.stubGlobal('window', { location: { search } });
+    try {
+      const alias = 'private-account-alias';
+      const row = baseRow({
+        accountNote: alias, authLabel: alias, account: alias, accountMasked: alias,
+        source: alias, sourceMasked: alias, provider: 'codex', channel: 'codex',
+      });
+      expect(renderPanel(row, { accountDisplayMode: 'masked' })).not.toContain(alias);
+      expect(renderPanel(row, { accountDisplayMode: 'full' })).toContain(alias);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses the account email only as a fallback for a visible note in compact rows', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: '127.0.0.1', search: '?density_preview=compact' },
+    });
+    try {
+      const sourceCell = (accountNote: string, accountDisplayMode: 'full' | 'masked') => {
+        const html = renderPanel(baseRow({ accountNote, provider: '-' }), { accountDisplayMode });
+        return html.match(/<td data-testid="realtime-caller-cell">[\s\S]*?<\/td>/)?.[0] ?? '';
+      };
+      const named = sourceCell('生产主账号', 'full');
+      expect(named).toContain('生产主账号');
+      expect(named).not.toContain('user@example.com');
+      expect(named).not.toContain('>·<');
+      for (const note of ['', '  ', '-']) {
+        const fallback = sourceCell(note, 'full');
+        expect(fallback).toContain('>user@example.com</span>');
+        expect(fallback).not.toContain('>·<');
+      }
+      const masked = sourceCell('生产主账号', 'masked');
+      expect(masked).not.toContain('生产主账号');
+      expect(masked).not.toContain('user@example.com');
+      expect(masked).toContain('data-email-visibility="masked"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a masked email on its own line when the channel is also the provider', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const row = baseRow({
+        channel: 'compute-cheap', provider: 'compute-cheap',
+        account: 'monitor@example.com', accountMasked: 'mo***@example.com',
+        accountNote: 'private-note', conversationTitle: 'private-title', apiKeyLabel: 'private-key',
+      });
+      const html = renderPanel(row, { accountDisplayMode: 'masked' });
+      const cells = html.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+      expect(cells[1]).toContain('>mo***@example.com</span>');
+      expect(cells[1]).not.toMatch(/compute-cheap|>·<|monitor@example\.com|private-(note|title|key)/);
+      expect(cells[1]).toContain('API Key: ******');
+      expect(cells[1]).toContain('Conversation: ******');
+      expect(cells[2]).toMatch(/data-testid="realtime-provider"[^>]*>compute-cheap<\/small>/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shortens generated key hashes in compact rows while keeping full details and named keys', () => {
+    vi.stubGlobal('window', {
+      location: { hostname: '127.0.0.1', search: '?density_preview=compact' },
+    });
+    try {
+      const hash = 'c0119cd9128a000000000000000000000000000000000000000000000000000000';
+      const markup = renderPanel(
+        baseRow({
+          apiKeyHash: hash,
+          apiKeyLabel: 'sha256:c0119cd9128a',
+          conversationTitle: '并发对话 A',
+        }),
+        { accountDisplayMode: 'full' }
+      );
+      // 旧版写法「API Key: 值」，自动哈希只留 8 位，不带裸 #，不还原长 sha256 标签。
+      expect(markup).toMatch(
+        /data-testid="realtime-api-key"[^>]*><span>API Key: c0119cd9<\/span>/
+      );
+      expect(markup).not.toMatch(/data-testid="realtime-api-key"[^>]*><span>[^<]*#/);
+      expect(markup).not.toMatch(/data-testid="realtime-api-key"[^>]*><span>[^<]*sha256:/);
+      // 完整哈希仍在浮层详情中可达；浮层首行与单元格一致，不出现长 sha256 标签。
+      expect(markup).toContain(`API Key hash: ${hash}`);
+      expect(markup).not.toContain('sha256:c0119cd9128a');
+      // Key 行与对话行使用同一个常规样式类，不再有单独加粗的 Key 样式。
+      const keyClass = markup.match(/class="([^"]*)"[^>]*data-testid="realtime-api-key"/)?.[1];
+      const conversationClass = markup.match(
+        /class="([^"]*)"[^>]*data-testid="realtime-conversation-title"/
+      )?.[1];
+      expect(keyClass).toBeTruthy();
+      expect(keyClass).toBe(conversationClass);
+      expect(keyClass).toContain(styles.realtimeConversationName);
+      const named = renderPanel(
+        baseRow({ apiKeyHash: hash, apiKeyLabel: 'Team A', apiKeyMasked: 'sk-...cdef' }),
+        { accountDisplayMode: 'full' }
+      );
+      expect(named).toMatch(/data-testid="realtime-api-key"[^>]*><span>API Key: Team A<\/span>/);
+      // 无备注时显示掩码值。
+      const masked = renderPanel(
+        baseRow({ apiKeyHash: hash, apiKeyLabel: 'sk-...cdef', apiKeyMasked: 'sk-...cdef' }),
+        { accountDisplayMode: 'full' }
+      );
+      expect(masked).toMatch(
+        /data-testid="realtime-api-key"[^>]*><span>API Key: sk-\.\.\.cdef<\/span>/
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([false, true])('masks key metadata and conversation without mounting raw tooltips (compact=%s)', (compact) => {
+    vi.stubGlobal('window', { location: { hostname: '127.0.0.1', search: compact ? '' : '?density_preview=classic' } });
+    try {
+      const secrets = ['private-key-note', 'sk-private-masked-value', 'd'.repeat(64), 'private-conversation-name'];
+      const row = baseRow({ apiKeyLabel: secrets[0], apiKeyMasked: secrets[1], apiKeyHash: secrets[2], conversationTitle: secrets[3], sessionId: '12345678-1234-1234-1234-123456789012' });
+      const hidden = renderPanel(row, { accountDisplayMode: 'masked' });
+      for (const secret of secrets) expect(hidden).not.toContain(secret);
+      expect(hidden).toContain('API Key: ******');
+      expect(hidden).toContain('Conversation: ******');
+      expect(hidden).not.toContain('caller-key-tooltip');
+      expect(hidden).not.toContain('conversation-tooltip');
+      expect(hidden).not.toContain('apikey-tooltip-');
+      const cells = hidden.match(/<td(?: [^>]*)?>[\s\S]*?<\/td>/g) ?? [];
+      if (compact) {
+        expect(cells[1]).not.toContain('openai');
+        expect(cells[1]).not.toContain('>·<');
+        expect(cells[2]).toContain('>openai</small>');
+      } else {
+        expect(cells[0]).toContain('Provider: openai');
+        expect(cells[2]).not.toContain('realtime-provider');
+      }
+      const full = renderPanel(row, { accountDisplayMode: 'full' });
+      for (const secret of secrets) expect(full).toContain(secret);
+      // 仅紧凑布局的明文标题可以撑宽来源列。
+      const tableClass = (markup: string) => markup.match(/<table class="([^"]*)"/)?.[1] ?? '';
+      expect(tableClass(hidden)).not.toContain(styles.realtimeCompactWithTitle);
+      expect(tableClass(hidden).includes(styles.realtimeCompactTable)).toBe(compact);
+      expect(tableClass(full).includes(styles.realtimeCompactWithTitle)).toBe(compact);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each(['', 'codex:pending'])('keeps the source narrow without a title (session=%s)', (sessionId) => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const markup = renderPanel(baseRow({ sessionId }), { accountDisplayMode: 'full' });
+      expect(markup).toContain(styles.realtimeCompactTable);
+      expect(markup).not.toContain(styles.realtimeCompactWithTitle);
+      expect(markup).toContain(
+        sessionId ? 'monitoring.conversation_pending_hint' : 'monitoring.conversation_no_session_hint'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('keeps a long realtime source name constrained and exposes the full name via an overflow tooltip', () => {
@@ -707,7 +1000,7 @@ describe('RealtimeEventsPanel', () => {
     const markup = renderPanel(baseRow());
 
     // 来源/账号是首列扫描锚点，时间作为辅助上下文放在较窄的第 2 列。
-    const timeHeaderIdx = markup.indexOf('>Time</th>');
+    const timeHeaderIdx = markup.indexOf('<th>Time</th>');
     const sourceHeaderIdx = markup.indexOf('<th>Source / API Key</th>');
     expect(sourceHeaderIdx).toBeGreaterThanOrEqual(0);
     expect(timeHeaderIdx).toBeGreaterThan(sourceHeaderIdx);
@@ -716,208 +1009,11 @@ describe('RealtimeEventsPanel', () => {
     const sourceCellIdx = markup.indexOf(styles.logTypeCell);
     expect(sourceCellIdx).toBeGreaterThanOrEqual(0);
     expect(timeCellIdx).toBeGreaterThan(sourceCellIdx);
-    expect(markup.match(/<col\b/g)).toHaveLength(14);
+    // 列总数不变(仍是 13 列)。
+    expect(markup.match(/<col\b/g)).toHaveLength(13);
     // 成功率/调用/TPS/缓存命中率/花费 5 个数字列统一右对齐：单行渲染下表头 + 数据格
     // 各贡献一次，共 10 次命中。
     expect(markup.match(new RegExp(styles.realtimeNumericColumn, 'g'))?.length).toBe(10);
-  });
-
-  it('renders the requested model first and the upstream resolved model second', () => {
-    const markup = renderPanel(
-      baseRow({
-        model: 'deepseek-v4-flash',
-        requestedModel: 'deepseek-v4-flash(max)',
-        resolvedModel: 'resolved-deepseek-v4-flash',
-      })
-    );
-
-    expect(markup).toContain(
-      'aria-label="Requested model: deepseek-v4-flash(max)\nRouted model: resolved-deepseek-v4-flash"'
-    );
-    expect(markup.indexOf('>deepseek-v4-flash(max)</span>')).toBeLessThan(
-      markup.indexOf('>→ resolved-deepseek-v4-flash</small>')
-    );
-    expect(markup).not.toContain('>deepseek-v4-flash</span>');
-  });
-
-  it('does not duplicate an unchanged requested and resolved model', () => {
-    const model = 'deepseek-chat(region-us)';
-    const markup = renderPanel(
-      baseRow({
-        model,
-        requestedModel: model,
-        resolvedModel: model,
-      })
-    );
-
-    expect(markup).toContain(`aria-label="Requested model: ${model}"`);
-    expect(markup).toContain(`>${model}</span>`);
-    expect(markup).not.toContain('realtimeModelRoutedText');
-  });
-
-  describe('model column presentation states (Section 31 & Case A-D)', () => {
-    it('State 1 / Case A: requested == resolved == response', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-4o',
-          requestedModel: 'gpt-4o',
-          resolvedModel: 'gpt-4o',
-          responseModel: 'gpt-4o',
-        })
-      );
-      expect(markup).toContain('aria-label="Requested model: gpt-4o"');
-      expect(markup).toContain('>gpt-4o</span>');
-      expect(markup).not.toContain('realtimeModelRoutedText');
-      expect(markup).not.toContain('realtimeModelResponseLine');
-      expect(markup).not.toContain('realtimeModelMismatchBadge');
-      expect(markup).not.toContain('Model mismatch');
-    });
-
-    it('State 2: requested and resolved model differ, responseModel empty', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-4o',
-          requestedModel: 'gpt-4o',
-          resolvedModel: 'gpt-4o-2024-08-06',
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: gpt-4o\nRouted model: gpt-4o-2024-08-06"'
-      );
-      expect(markup).toContain('>gpt-4o</span>');
-      expect(markup).toContain('>→ gpt-4o-2024-08-06</small>');
-      expect(markup).not.toContain('realtimeModelResponseLine');
-      expect(markup).not.toContain('realtimeModelMismatchBadge');
-    });
-
-    it('State 3 / Case C: all three models differ (requested != resolved != response)', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-4o',
-          requestedModel: 'gpt-4o',
-          resolvedModel: 'gpt-4o-2024-08-06',
-          responseModel: 'gpt-4o-mini',
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: gpt-4o\nRouted model: gpt-4o-2024-08-06\nResponse model: gpt-4o-mini\nModel mismatch"'
-      );
-      expect(markup).toContain('>gpt-4o</span>');
-      expect(markup).toContain('>→ gpt-4o-2024-08-06</small>');
-      expect(markup).toContain('>↳ gpt-4o-mini</small>');
-      expect(markup).toContain('realtimeModelMismatchBadge');
-      expect(markup).toContain('Model mismatch');
-    });
-
-    it('State 4: requested == resolved, but responseModel differs (mismatch without routed line)', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'claude-3-5-sonnet',
-          requestedModel: 'claude-3-5-sonnet',
-          resolvedModel: 'claude-3-5-sonnet',
-          responseModel: 'claude-3-haiku',
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: claude-3-5-sonnet\nResponse model: claude-3-haiku\nModel mismatch"'
-      );
-      expect(markup).toContain('>claude-3-5-sonnet</span>');
-      expect(markup).not.toContain('realtimeModelRoutedText');
-      expect(markup).toContain('>↳ claude-3-haiku</small>');
-      expect(markup).toContain('realtimeModelMismatchBadge');
-    });
-
-    it('State 5 / Case B: requested != resolved, but responseModel matches resolved (no mismatch)', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-4o',
-          requestedModel: 'gpt-4o',
-          resolvedModel: 'gpt-4o-2024-08-06',
-          responseModel: 'gpt-4o-2024-08-06',
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: gpt-4o\nRouted model: gpt-4o-2024-08-06"'
-      );
-      expect(markup).toContain('>gpt-4o</span>');
-      expect(markup).toContain('>→ gpt-4o-2024-08-06</small>');
-      expect(markup).not.toContain('realtimeModelResponseLine');
-      expect(markup).not.toContain('realtimeModelMismatchBadge');
-      expect(markup).not.toContain('Model mismatch');
-    });
-
-    it('State 6: requested == responseModel != resolved (resolved diverted, response reverted)', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-4o',
-          requestedModel: 'gpt-4o',
-          resolvedModel: 'gpt-4o-azure',
-          responseModel: 'gpt-4o',
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: gpt-4o\nRouted model: gpt-4o-azure\nResponse model: gpt-4o\nModel mismatch"'
-      );
-      expect(markup).toContain('>gpt-4o</span>');
-      expect(markup).toContain('>→ gpt-4o-azure</small>');
-      expect(markup).toContain('>↳ gpt-4o</small>');
-      expect(markup).toContain('realtimeModelMismatchBadge');
-    });
-
-    it('State 7: failed request orthogonal styling with model mismatch badge', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'deepseek-chat',
-          requestedModel: 'deepseek-chat',
-          resolvedModel: 'deepseek-v3',
-          responseModel: 'deepseek-v2.5',
-          failed: true,
-        })
-      );
-      expect(markup).toContain('logRowFailed');
-      expect(markup).toContain('realtimeModelMismatchBadge');
-      expect(markup).toContain('>↳ deepseek-v2.5</small>');
-      expect(markup).toContain(
-        'aria-label="Requested model: deepseek-chat\nRouted model: deepseek-v3\nResponse model: deepseek-v2.5\nModel mismatch"'
-      );
-    });
-
-    it('State 8: legacy payload with missing responseModel degrades cleanly', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-3.5-turbo',
-          requestedModel: 'gpt-3.5-turbo',
-          resolvedModel: 'gpt-3.5-turbo-0125',
-          responseModel: undefined,
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: gpt-3.5-turbo\nRouted model: gpt-3.5-turbo-0125"'
-      );
-      expect(markup).toContain('>gpt-3.5-turbo</span>');
-      expect(markup).toContain('>→ gpt-3.5-turbo-0125</small>');
-      expect(markup).not.toContain('realtimeModelResponseLine');
-      expect(markup).not.toContain('realtimeModelMismatchBadge');
-    });
-
-    it('Case D: resolved is empty and response is present (diagnostic response in tooltip, no mismatch)', () => {
-      const markup = renderPanel(
-        baseRow({
-          model: 'gpt-5.6-sol',
-          requestedModel: 'gpt-5.6-sol',
-          resolvedModel: '',
-          responseModel: 'gpt-5.6-sol',
-        })
-      );
-      expect(markup).toContain(
-        'aria-label="Requested model: gpt-5.6-sol\nResponse model: gpt-5.6-sol"'
-      );
-      expect(markup).toContain('>gpt-5.6-sol</span>');
-      expect(markup).not.toContain('realtimeModelRoutedText');
-      expect(markup).not.toContain('realtimeModelResponseLine');
-      expect(markup).not.toContain('realtimeModelMismatchBadge');
-      expect(markup).not.toContain('Model mismatch');
-    });
   });
 
   it('switches realtime source labels between masked and full display', () => {
@@ -935,9 +1031,7 @@ describe('RealtimeEventsPanel', () => {
     const fullMarkup = renderPanel(row, { accountDisplayMode: 'full' });
 
     expect(maskedMarkup).toContain('>ver***@example.com</span>');
-    expect(maskedMarkup).toContain(
-      'title="ver***@example.com · Provider: openai · very-long-user@example.com'
-    );
+    expect(maskedMarkup).not.toContain('very-long-user@example.com');
     expect(fullMarkup).toContain('>very-long-user@example.com</span>');
     expect(fullMarkup).toContain('title="very-long-user@example.com · Provider: openai');
   });
@@ -962,75 +1056,16 @@ describe('RealtimeEventsPanel', () => {
     expect(fullMarkup).not.toContain('<small>Account: visible-user@example.com</small>');
   });
 
-  it('exposes request metadata through a keyboard-expandable disclosure only in full mode', () => {
-    const row = baseRow({
-      clientIp: '192.0.2.10',
-      xForwardedFor: '203.0.113.5, 198.51.100.8',
-      userAgent: 'test-client/1.0',
-    });
-    const maskedMarkup = renderPanel(row);
-    const fullMarkup = renderPanel(row, { accountDisplayMode: 'full' });
-
-    for (const value of ['192.0.2.10', '203.0.113.5', 'test-client/1.0']) {
-      expect(maskedMarkup).not.toContain(value);
-      expect(fullMarkup).toContain(value);
-    }
-    expect(maskedMarkup).not.toContain('Request metadata');
-    expect(fullMarkup).toContain(`<details class="${styles.realtimeRequestMetadata}">`);
-    expect(fullMarkup).toContain('<summary>Request metadata</summary>');
-    expect(fullMarkup).toContain('Client IP: 192.0.2.10');
-    expect(fullMarkup).toContain('Forwarded chain (unverified): 203.0.113.5, 198.51.100.8');
-    expect(fullMarkup).toContain('User-Agent: test-client/1.0');
-  });
-
-  it('formats request metadata fields using i18n translation functions in full mode', () => {
-    const row = baseRow({
-      clientIp: '192.0.2.10',
-      sessionId: 'sess-98765',
-      parentSessionId: 'parent-sess-43210',
-      generate: true,
-      stream: false,
-    });
-    const maskedMarkup = renderPanel(row);
-    const fullMarkup = renderPanel(row, { accountDisplayMode: 'full' });
-
-    expect(maskedMarkup).not.toContain('sess-98765');
-    expect(maskedMarkup).not.toContain('parent-sess-43210');
-
-    expect(fullMarkup).toContain('Session ID (i18n): sess-98765');
-    expect(fullMarkup).toContain('Parent session ID (i18n): parent-sess-43210');
-    expect(fullMarkup).toContain('Generate (i18n): Yes (i18n)');
-    expect(fullMarkup).toContain('Stream (i18n): No (i18n)');
-  });
-
   it('renders a ttft placeholder when ttft is missing', () => {
     const markup = renderPanel(baseRow({ ttftMs: null }));
 
     expect(markup).toContain('>TPS</th>');
-    expect(markup).toContain('Elapsed');
+    expect(markup).toMatch(/First response[\s\S]*?Elapsed/);
     expect(markup).not.toContain('500 ms');
     expect(markup).toContain('1.5 s');
-    expect(markup).toContain('>TTFT</th>');
-    expect(markup).toContain('>--</span>');
-    expect(markup).toContain('>Elapsed</th>');
-    expect(markup).toContain('>1.5 s</span>');
-  });
-
-  it.each([
-    ['missing', null, '--'],
-    ['zero', 0, '0 ms'],
-    ['measured', 500, '500 ms'],
-  ])('renders %s TTFT in its own column beside elapsed', (_case, ttftMs, value) => {
-    const markup = renderPanel(baseRow({ ttftMs }));
-    const headers = Array.from(markup.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g), ([, header]) => header);
-    const row = markup.match(/<tbody><tr[^>]*>([\s\S]*?)<\/tr>/)?.[1] ?? '';
-    const cells = Array.from(row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g), ([, cell]) => cell);
-
-    expect(headers).toHaveLength(14);
-    expect(cells).toHaveLength(headers.length);
-    expect(headers.slice(9, 11)).toEqual(['TTFT', 'Elapsed']);
-    expect(cells[9]).toMatch(new RegExp(`>${value}</span>$`));
-    expect(cells[10]).toContain('>1.5 s</span>');
+    expect(markup).toMatch(
+      /--<\/span><span class="[^"]+">｜<\/span><span class="[^"]*realtimeMetricText[^"]*realtimeMetricRight[^"]*">1\.5 s<\/span>/
+    );
   });
 
   it('keeps latency warning and error tone classes on plain text metrics', () => {
@@ -1044,8 +1079,12 @@ describe('RealtimeEventsPanel', () => {
   it('colors normal millisecond and second metrics green for both ttft and elapsed time', () => {
     const markup = renderPanel(baseRow({ latencyMs: 470, ttftMs: 120 }));
 
-    expect(markup).toMatch(/class="[^"]*realtimeMetricText[^"]*goodText[^"]*">120 ms/);
-    expect(markup).toMatch(/class="[^"]*realtimeMetricText[^"]*goodText[^"]*">470 ms/);
+    expect(markup).toMatch(
+      /class="[^"]*realtimeMetricText[^"]*realtimeMetricLeft[^"]*goodText[^"]*">120 ms/
+    );
+    expect(markup).toMatch(
+      /class="[^"]*realtimeMetricText[^"]*realtimeMetricRight[^"]*goodText[^"]*">470 ms/
+    );
   });
 
   it('omits the semantically empty legacy "C" token once cache read/creation are broken out', () => {
@@ -1148,8 +1187,8 @@ describe('RealtimeEventsPanel', () => {
       'aria-label="Service tier requested by the client for this call."'
     );
     // 信息图标的即时浮层 trigger 存在(可聚焦、承担 aria-describedby)：Reasoning/Tier(合并) /
-    // Success / Usage / Cache Hit 共 4 个。
-    expect(markup.match(new RegExp(styles.tableHeaderInfoTrigger, 'g'))?.length).toBe(4);
+    // Success / First response / Usage / Cache Hit 共 5 个。
+    expect(markup.match(new RegExp(styles.tableHeaderInfoTrigger, 'g'))?.length).toBe(5);
     // 列顺序：本次用量(Usage) -> 缓存命中率(Cache Hit) -> 花费(Cost)。
     const usageIdx = markup.indexOf('Usage');
     const cacheHitHeaderIdx = markup.indexOf('Cache Hit');
@@ -1169,21 +1208,27 @@ describe('RealtimeEventsPanel', () => {
     expect(lowCacheIdx).toBeGreaterThan(failedIdx);
   });
 
-  it('renders enabled CSV/JSON export buttons in the actions toolbar when rows are loaded', () => {
+  it('offers a single export menu and disables it without loaded rows', () => {
     const markup = renderActions();
-
-    expect(markup).toContain('Export CSV');
-    expect(markup).toContain('Export JSON');
-    // 有数据时导出按钮不应被禁用。
+    expect(markup).toMatch(/<button[^>]+aria-haspopup="menu"[^>]+aria-label="Export"/);
+    expect(markup).not.toContain('Export CSV');
+    expect(markup).not.toContain('Export JSON');
     expect(markup).not.toContain('disabled=""');
+    expect(renderActions({ exportRows: [] })).toMatch(/<button[^>]+aria-label="Export"[^>]+disabled/);
   });
 
-  it('disables the export buttons when there are no loaded event rows', () => {
-    const markup = renderActions({ exportRows: [] });
-
-    expect(markup).toContain('Export CSV');
-    expect(markup).toContain('Export JSON');
-    expect(markup).toContain('disabled=""');
+  it('keeps import beside export only for the unmasked compact toolbar', () => {
+    vi.stubGlobal('window', { location: { search: '' } });
+    try {
+      const markup = renderActions({ accountDisplayMode: 'full' });
+      expect(markup).toContain('Import titles');
+      expect(markup.indexOf('Import titles')).toBeLessThan(markup.indexOf('aria-label="Export"'));
+      expect(renderActions()).not.toContain('Import titles');
+      vi.stubGlobal('window', { location: { search: '?density_preview=classic' } });
+      expect(renderActions({ accountDisplayMode: 'full' })).not.toContain('Import titles');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('filters displayed rows to low cache hit rate when the chip is active', () => {
@@ -1201,7 +1246,7 @@ describe('RealtimeEventsPanel', () => {
     // 100% 命中率的行在开启低命中率过滤后应被隐藏（fallback 到空态），关闭时正常展示。
     expect(inactiveMarkup).toContain('100.0%');
     expect(activeMarkup).not.toContain('100.0%');
-    expect(activeMarkup).toContain('<td colSpan="14"><span>empty</span></td>');
+    expect(activeMarkup).toContain('empty');
   });
 
   it('shows the current threshold on the chip label and lets a lower threshold pass through more rows', () => {

@@ -1,3 +1,4 @@
+import { runAnalyticsJob, type AnalyticsObserver } from './analyticsJob';
 import type { FastImpact, FastImpactOptions } from '@/features/fast-impact/types';
 import type { PerformanceData, RequestTelemetry } from '@/features/performance/types';
 import axios from 'axios';
@@ -1058,6 +1059,7 @@ export interface MonitoringAnalyticsFilters {
   unresolved_models?: string[];
   resolved_models?: string[];
   request_ids?: string[];
+  session_id?: string;
   models?: string[];
   providers?: string[];
   accounts?: string[];
@@ -1116,6 +1118,7 @@ export interface MonitoringAnalyticsInclude {
   api_key_timeline?: boolean;
   api_key_stats?: boolean;
   filter_options?: boolean;
+  monitoring_filters?: boolean;
   filter_selectors?: boolean;
   /** 请求 account_stats 行附带 account_focus_id（仅账号列表与轻量选择器请求设置）。 */
   account_focus?: boolean;
@@ -1553,6 +1556,8 @@ const buildDemoAccountQuotaSnapshotWindows = (
 };
 
 export interface MonitoringAnalyticsSummary {
+  cache_hit_tokens?: number;
+  cache_input_tokens?: number;
   total_calls: number;
   success_calls: number;
   failure_calls: number;
@@ -2141,6 +2146,9 @@ export interface MonitoringAnalyticsRecentFailure {
 
 export interface MonitoringAnalyticsEventRow {
   attribution_filtered?: boolean;
+  conversation_title?: string;
+  conversation_mode?: string;
+  conversation_fixed?: boolean;
   telemetry?: RequestTelemetry;
   request_id?: string;
   event_hash: string;
@@ -4225,7 +4233,21 @@ export const dashboardApi = {
   },
 };
 
+export type TitleUpdate = {
+  mode: 'auto' | 'manual' | 'pin' | 'import';
+  items: { session_id: string; title: string; fixed?: boolean }[];
+};
+
 export const monitoringAnalyticsApi = {
+  updateTitles: async (base: string, managementKey: string | undefined, payload: TitleUpdate) => {
+    if ((__DEMO_SITE__ && isDemoMode()) || !base) throw Error('Unavailable');
+    const { data } = await axios.post<{ updated: number }>(
+      buildUrl(base, '/usage-service/conversation-titles'), payload,
+      { timeout: USAGE_SERVICE_TIMEOUT_MS, headers: authHeaders(managementKey) }
+    );
+    if (!Number.isInteger(data.updated)) throw Error('Invalid title response');
+    return data.updated;
+  },
   getHeaderSnapshots: async (
     base: string,
     managementKey: string | undefined,
@@ -4322,7 +4344,8 @@ export const monitoringAnalyticsApi = {
     managementKey: string | undefined,
     request: MonitoringAnalyticsRequest,
     signal?: AbortSignal,
-    timeoutMs: number = USAGE_SERVICE_TIMEOUT_MS
+    timeoutMs: number = USAGE_SERVICE_TIMEOUT_MS,
+    observer?: AnalyticsObserver
   ): Promise<MonitoringAnalyticsResponse> => {
     if (__DEMO_SITE__ && isDemoMode()) {
       return getDemoMonitoringAnalytics(request);
@@ -4333,6 +4356,19 @@ export const monitoringAnalyticsApi = {
       const path = request.filters?.account_focus_id
         ? '/v0/management/monitoring/account-focus/analytics'
         : '/v0/management/monitoring/analytics';
+      // 长范围分析走后台任务端点并上报进度；账号下钻（account_focus_id）始终走专用
+      // account-focus 端点，不进任务队列，避免下钻请求被路由到不识别该过滤的通用任务。
+      if (!request.filters?.account_focus_id && observer && signal) {
+        const result = await runAnalyticsJob(
+          buildUrl(base, '/v0/management/monitoring/analytics/jobs'),
+          authHeaders(managementKey),
+          request,
+          signal,
+          observer,
+          timeoutMs
+        );
+        if (result) return result;
+      }
       const response = await axios.post<MonitoringAnalyticsResponse>(
         buildUrl(base, path),
         request,

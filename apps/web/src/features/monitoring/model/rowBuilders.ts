@@ -164,6 +164,7 @@ export const buildScopeFilteredRows = (
   const headerTraceId = normalizeScopeValue(scopeFilters.headerTraceId);
 
   return rows.filter((row) => {
+    if (scopeFilters.sessionId && row.sessionId !== scopeFilters.sessionId) return false;
     // Display names can follow the current account after a provider rename.
     // Marked rows already passed the effective SQL predicates for this scope.
     const hasServerAttribution = options?.useServerAttribution && row.serverAttributionFiltered;

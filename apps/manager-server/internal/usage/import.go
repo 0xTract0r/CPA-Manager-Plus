@@ -2357,7 +2357,7 @@ func eventFromLegacyDetail(
 		AuthIndex:                     authIndex,
 		Source:                        maskSource(sourceRaw),
 		SourceHash:                    hashString(sourceRaw),
-		APIKeyHash:                    hashString(apiKeyLabel),
+		APIKeyHash:                    usageCallerHash(apiKeyLabel, sourceRaw, requestedModel),
 		AccountSnapshot:               readString(detail, "account_snapshot", "accountSnapshot"),
 		AuthLabelSnapshot:             readString(detail, "auth_label_snapshot", "authLabelSnapshot"),
 		AuthFileSnapshot:              readString(detail, "auth_file_snapshot", "authFileSnapshot"),

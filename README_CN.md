@@ -18,6 +18,8 @@
 
 </div>
 
+请求监控的本机对话自动命名见[Codex 对话名称同步](docs/conversation-monitoring.zh-CN.md)。
+
 ## 赞助商
 
 <small>商业赞助 · 含推广链接</small>

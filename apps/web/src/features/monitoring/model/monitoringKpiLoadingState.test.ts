@@ -50,6 +50,14 @@ describe('deriveMonitoringKpiLoadingState', () => {
     expect(state.kpiFirstLoad).toBe(true);
   });
 
+  it('stops the stale overlay after a failed or cancelled scope change', () => {
+    expect(deriveMonitoringKpiLoadingState({
+      monitoringLoading: false,
+      overviewDataStale: true,
+      hasPresentationSnapshot: true,
+    })).toEqual({ kpiUpdating: false, kpiFirstLoad: false });
+  });
+
   it('settles to idle (no skeleton, no overlay) once a snapshot exists and nothing is transitioning', () => {
     const state = deriveMonitoringKpiLoadingState({
       monitoringLoading: false,

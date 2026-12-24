@@ -617,6 +617,7 @@ export const buildAnalyticsFilters = (
   if (accountFocusBlocked) {
     filters.auth_indices = [ACCOUNT_FOCUS_BLOCKED_AUTH_INDEX];
   }
+  if (scopeFilters.sessionId) filters.session_id = scopeFilters.sessionId;
   if (scopeFilters.requestId) filters.request_ids = [scopeFilters.requestId];
   if (scopeFilters.resolvedModel) filters.resolved_models = [scopeFilters.resolvedModel];
   if (scopeFilters.unresolvedModel) filters.unresolved_models = [scopeFilters.unresolvedModel];
@@ -634,6 +635,8 @@ export const buildSummaryFromAnalytics = (
   outputTokens: summary.output_tokens,
   reasoningTokens: summary.reasoning_tokens,
   cachedTokens: summary.cached_tokens,
+  cacheHitTokens: summary.cache_hit_tokens,
+  cacheInputTokens: summary.cache_input_tokens,
   cacheReadTokens: summary.cache_read_tokens ?? 0,
   cacheCreationTokens: summary.cache_creation_tokens ?? 0,
   cacheHitRate: summary.cache_hit_rate,
@@ -1326,6 +1329,9 @@ export const buildUsageDetailsFromAnalyticsEvents = (
       response_model: readString(item.response_model),
       session_id: readString(item.session_id),
       parent_session_id: readString(item.parent_session_id),
+      conversation_title: readString(item.conversation_title) || undefined,
+      conversation_mode: item.conversation_mode,
+      conversation_fixed: item.conversation_fixed,
       access_token_sha256: readString(item.access_token_sha256),
       generate: typeof item.generate === 'boolean' ? item.generate : undefined,
       stream: typeof item.stream === 'boolean' ? item.stream : undefined,

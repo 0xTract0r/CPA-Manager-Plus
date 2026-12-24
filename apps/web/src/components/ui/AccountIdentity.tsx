@@ -50,6 +50,8 @@ export function AccountEmailReveal({
   displayMode = 'global',
   displayValue,
   testId,
+  openDelayMs = REVEAL_OPEN_DELAY_MS,
+  revealWhenMasked = true,
 }: {
   email: string;
   masked: string;
@@ -58,6 +60,9 @@ export function AccountEmailReveal({
   displayMode?: 'global' | 'full' | 'masked';
   displayValue?: string;
   testId?: string;
+  openDelayMs?: number;
+  /** false：脱敏态不展开/不在 aria 暴露原邮箱，仅显示掩码值（监控列表等高密度场景）。 */
+  revealWhenMasked?: boolean;
 }) {
   const { t } = useTranslation();
   const globalMaskEmails = useAccountPrivacyStore((state) => state.maskEmails);
@@ -130,8 +135,8 @@ export function AccountEmailReveal({
       openTimerRef.current = null;
       // 等待期间可能切换宽度；完整可见的内容不再自动展开。
       if (canAutomaticallyReveal()) showImmediately();
-    }, REVEAL_OPEN_DELAY_MS);
-  }, [canAutomaticallyReveal, clearCloseTimer, clearOpenTimer, showImmediately]);
+    }, openDelayMs);
+  }, [canAutomaticallyReveal, clearCloseTimer, clearOpenTimer, openDelayMs, showImmediately]);
   const hide = useCallback(() => {
     clearOpenTimer();
     clearCloseTimer();
@@ -302,6 +307,7 @@ export function AccountEmailReveal({
       <>
         <span
           ref={triggerRef}
+          title=""
           className={[styles.fullEmail, className].filter(Boolean).join(' ')}
           tabIndex={focusable ? 0 : undefined}
           aria-label={email}
@@ -321,6 +327,21 @@ export function AccountEmailReveal({
         </span>
         {open && (isBrowser ? createPortal(tooltip, document.body) : tooltip)}
       </>
+    );
+  }
+
+  if (!revealWhenMasked) {
+    // 显式安全模式：DOM 文本、title、aria 均只含掩码值，不挂 hover/focus 展开原邮箱。
+    return (
+      <span
+        className={[styles.email, className].filter(Boolean).join(' ')}
+        title={displayValue || maskedValue}
+        aria-label={displayValue || maskedValue}
+        data-email-visibility="masked"
+        data-testid={testId}
+      >
+        {displayValue || maskedValue}
+      </span>
     );
   }
 

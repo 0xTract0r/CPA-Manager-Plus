@@ -294,6 +294,32 @@ const mergeMonitoringApiKeyOptionRows = (
   return Array.from(rows.values());
 };
 
+const refreshConversationMetadata = (
+  items: MonitoringAnalyticsEventRow[],
+  page: MonitoringAnalyticsEventRow[]
+) => {
+  const latest = new Map<string, MonitoringAnalyticsEventRow>();
+  for (const row of page) {
+    if (row.session_id) latest.set(row.session_id, row);
+  }
+  let result = items;
+  items.forEach((item, index) => {
+    const row = item.session_id && latest.get(item.session_id);
+    if (!row ||
+        (row.conversation_title === item.conversation_title &&
+         row.conversation_mode === item.conversation_mode &&
+         row.conversation_fixed === item.conversation_fixed)) return;
+    if (result === items) result = items.slice();
+    result[index] = {
+      ...item,
+      conversation_title: row.conversation_title,
+      conversation_mode: row.conversation_mode,
+      conversation_fixed: row.conversation_fixed,
+    };
+  });
+  return result;
+};
+
 export const resolveMonitoringDisplayEventItems = ({
   analyticsData,
   currentPageItems,
@@ -317,12 +343,14 @@ export const resolveMonitoringDisplayEventItems = ({
     return eventsPageItems;
   }
 
-  const existingEventHashes = new Set(eventsPageItems.map((item) => item.event_hash));
+  // 请求标识不会随标题变化。将本页的新名称、模式和固定状态同步到已加载的同会话行。
+  const updated = refreshConversationMetadata(eventsPageItems, currentPageItems);
+  const existingEventHashes = new Set(updated.map((item) => item.event_hash));
   if (currentPageItems.every((item) => existingEventHashes.has(item.event_hash))) {
-    return eventsPageItems;
+    return updated;
   }
 
-  return mergeMonitoringEventsPageItems(eventsPageItems, currentPageItems, eventsBeforeMs);
+  return mergeMonitoringEventsPageItems(updated, currentPageItems, eventsBeforeMs);
 };
 
 export const resolveMonitoringPresentationSnapshot = ({
@@ -388,7 +416,7 @@ export function useMonitoringData({
   const [analyticsNowMs, setAnalyticsNowMs] = useState(() => Date.now());
   // 概览聚合(重的那套 stats)独立的降频时钟：与事件流共用 range/scope，但「当前时刻」锚点
   // 只按降频门/scope 重锚前移，不随事件流每个 tick 前移，避免 7d/30d 全量每 5s 猛拉一遍。
-  const [overviewClock, setOverviewClock] = useState<OverviewClockState>(() =>
+  const [overviewClock, setOverviewClock] = useState<OverviewClockState & { pausedScope?: string }>(() =>
     createOverviewClock(Date.now())
   );
   const [eventsPageState, setEventsPageState] = useState<MonitoringEventsPageState>(() =>
@@ -421,6 +449,12 @@ export function useMonitoringData({
       endMs: Math.max(bounds.endMs, 1),
     };
   }, [overviewClock.nowMs, customTimeRange, timeRange]);
+
+  const [titleRevision, setTitleRevision] = useState(0);
+  const refreshTitles = useCallback(() => {
+    // 改名可能改变搜索结果和翻页范围，丢弃修改前的游标与在途响应。
+    setTitleRevision((n) => n + 1);
+  }, []);
 
   const refreshMeta = useCallback(
     async (
@@ -466,7 +500,9 @@ export function useMonitoringData({
       // 概览聚合走降频门：手动/强制刷新(forceOverview=true)立即前移；同窗后台自动刷新
       // (forceOverview=false)仅在距上次前移达最小间隔时才前移，未达门限时保持原时钟不重拉。
       setOverviewClock((previous) =>
-        advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
+        previous.pausedScope && !forceOverview
+          ? previous
+          : advanceOverviewClock(previous, { nowMs: nextNowMs, force: forceOverview })
       );
       return payload;
     },
@@ -487,11 +523,11 @@ export function useMonitoringData({
         return;
       }
       setAuthFiles(payload.authFiles);
-      authFilesLoadedRef.current = payload.authFilesLoaded;
-      setAuthFilesLoaded(payload.authFilesLoaded);
+      authFilesLoadedRef.current = Boolean(payload.authFilesLoaded);
+      setAuthFilesLoaded(Boolean(payload.authFilesLoaded));
       setChannels(payload.channels);
-      channelsLoadedRef.current = payload.channelsLoaded;
-      setChannelsLoaded(payload.channelsLoaded);
+      channelsLoadedRef.current = Boolean(payload.channelsLoaded);
+      setChannelsLoaded(Boolean(payload.channelsLoaded));
       setError(payload.error);
       setLoading(false);
     });
@@ -611,8 +647,9 @@ export function useMonitoringData({
         searchApiKeyHash,
         analyticsFilters,
         analyticsGranularity
-      ),
+      ) + ':' + titleRevision,
     [
+      titleRevision,
       analyticsBounds,
       analyticsFilters,
       analyticsGranularity,
@@ -622,13 +659,11 @@ export function useMonitoringData({
     ]
   );
 
-  // 切时间窗/筛选(eventsScopeKey 变化)时不需要任何额外的"重锚"动作来触发概览重拉：
-  // 概览 useMonitoringAnalytics 实例的 request 依赖 fromMs/toMs/nowMs/filters/include/
-  // searchQuery/searchApiKeyHash，切窗会让 overviewBounds(fromMs/toMs)与 include.granularity
-  // 随 timeRange 直接变化(即使 overviewClock.nowMs 仍被降频门限住)、切筛选/搜索会让 filters/
-  // searchQuery 直接变化 → request 变 → refresh 变 → 概览请求 effect 立即重拉。降频门只作用于
-  // "同窗后台自动 tick"的 nowMs 前移；scope 变化的重拉走 request 变化这条正交路径，天然不被门挡。
-  // 首拉锚点用被门限的旧 nowMs：对滚动窗口是 ≤30s 的末端偏移(可忽略)，下次门开即刷新到最新。
+  // 取消仅冻结当前概览，事件时钟仍在走。跨范围时在 effect 发请求之前
+  // 对齐最新事件时钟，避免跨日后把昨天的数据展示为「今天」。
+  if (overviewClock.pausedScope && overviewClock.pausedScope !== eventsScopeKey) {
+    setOverviewClock(createOverviewClock(analyticsNowMs));
+  }
 
   const activeEventsPageState = useMemo(
     () =>
@@ -878,8 +913,11 @@ export function useMonitoringData({
       setEventsPageState((previous) => {
         const base =
           previous.scopeKey === eventsScopeKey ? previous : createEventsPageState(eventsScopeKey);
-        if (base.lastPageKey === pageKey) return base;
-        const items = mergeMonitoringEventsPageItems(base.items, page.items, requestBeforeMs);
+        const updated = refreshConversationMetadata(base.items, page.items);
+        if (base.lastPageKey === pageKey) {
+          return updated === base.items ? base : { ...base, items: updated };
+        }
+        const items = mergeMonitoringEventsPageItems(updated, page.items, requestBeforeMs);
         return {
           scopeKey: eventsScopeKey,
           beforeMs: requestBeforeMs,
@@ -996,7 +1034,12 @@ export function useMonitoringData({
       }),
     [accountFocusAcceptedId, accountFocusState, currentEventsAnalyticsData?.events, rangeFilteredRows, scopeFilters]
   );
-  const statsRows = useMemo(() => filteredRows.filter(shouldIncludeInStats), [filteredRows]);
+  // 独立分页最多只有最近的一页，不能把这一页冒充全时间窗的统计值。
+  const serverOverview = analytics.enabled;
+  const statsRows = useMemo(
+    () => (serverOverview ? [] : filteredRows.filter(shouldIncludeInStats)),
+    [filteredRows, serverOverview]
+  );
 
   const summary = useMemo(
     () =>
@@ -1108,10 +1151,13 @@ export function useMonitoringData({
             sourceInfoMap,
             channelByAuthIndex
           )
-        : onlineAccountMode
-          ? markOnlineAccountRowsFailClosed(buildAccountRows(filteredRows))
-          : buildAccountRows(filteredRows),
+        : serverOverview
+          ? []
+          : onlineAccountMode
+            ? markOnlineAccountRowsFailClosed(buildAccountRows(filteredRows))
+            : buildAccountRows(filteredRows),
     [
+      serverOverview,
       onlineAccountMode,
       currentAnalyticsData,
       authFileMap,
@@ -1132,8 +1178,9 @@ export function useMonitoringData({
             channelByAuthIndex,
             apiKeyDisplayMap
           )
-        : buildApiKeyRows(filteredRows, apiKeyDisplayMap),
+        : serverOverview ? [] : buildApiKeyRows(filteredRows, apiKeyDisplayMap),
     [
+      serverOverview,
       apiKeyDisplayMap,
       currentAnalyticsData,
       authFileMap,
@@ -1288,7 +1335,7 @@ export function useMonitoringData({
   const combinedAnalyticsDataStale = overviewDataStale || eventsDataStale;
 
   useEffect(() => {
-    if (combinedAnalyticsDataStale) return;
+    if (combinedAnalyticsDataStale || (analytics.enabled && !analytics.data?.summary)) return;
 
     let cancelled = false;
     queueMicrotask(() => {
@@ -1319,7 +1366,7 @@ export function useMonitoringData({
     return () => {
       cancelled = true;
     };
-  }, [combinedAnalyticsDataStale, computedPresentationSnapshot, eventsScopeKey]);
+  }, [analytics.enabled, analytics.data, combinedAnalyticsDataStale, computedPresentationSnapshot, eventsScopeKey]);
 
   // 概览展示门禁：只由 analytics.dataStale 决定。一旦为 false，直接用本次计算结果
   // （不必等缓存快照），概览数据到手即可见；为 true 时才回退缓存/上一次稳定快照。
@@ -1414,6 +1461,25 @@ export function useMonitoringData({
   return {
     // 首屏阻塞态只看概览请求；事件分页请求独立、较慢，不应阻塞 KPI/图表先渲染。
     loading: loading || analytics.loading,
+    overview: {
+      loading: analytics.loading,
+      hasData: Boolean(analytics.data?.summary),
+      error: analytics.error,
+      progress: analytics.progress,
+      cancelled: analytics.cancelled,
+      cancel: () => {
+        setOverviewClock((previous) => ({ ...previous, pausedScope: eventsScopeKey }));
+        analytics.cancel?.();
+      },
+      retry: () => {
+        const now = Date.now();
+        setOverviewClock(createOverviewClock(now));
+        // 时间变化会由请求 effect 自动发起；同毫秒重试才需要显式刷新。
+        if (now === overviewClock.nowMs) void analytics.refresh({ force: true });
+      },
+    },
+    // 错误信息合并各路请求：事件分页/筛选选择器失败也必须让用户看见（"刷新失败"必须
+    // 显式提示，不能静默只保留旧数据），而不是被首屏请求的成功状态掩盖。
     error: [error, analytics.error, eventsAnalytics.error, filterSelectorsAnalytics.error]
       .filter(Boolean)
       .join('；'),
@@ -1451,6 +1517,7 @@ export function useMonitoringData({
     overviewDataStale,
     hasPresentationSnapshot: presentationResolution.hasPresentationSnapshot,
     refreshMeta,
+    refreshTitles,
     loadMoreEvents,
   };
 }

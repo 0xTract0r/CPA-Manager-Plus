@@ -326,7 +326,9 @@ export const buildAccountOptions = (
         .sort((left, right) => left[1].localeCompare(right[1]))
         .map(([value, label]) => ({ value, label })),
     ],
-    selectedAccount
+    selectedAccount,
+    // 已保存的选择可能先于候选列表恢复，原值可能包含提供方前缀和明文邮箱。
+    accountDisplayMode === 'masked' ? '••••' : selectedAccount
   );
 
 export const buildModelOptions = (
@@ -679,28 +681,40 @@ const isAnthropicModelSlug = (model?: string | null): boolean => {
   return slug.startsWith('claude') || slug.startsWith('anthropic');
 };
 
-// 缓存命中率口径（单行/汇总共用），按 provider 区分分母：
-// 分子：cache_read 优先，否则回退 cached（避免 Anthropic 把 cache_read 镜像进 cached 造成双计）。
-// - Anthropic 系（input 不含缓存）：分母 = inputTokens + cacheReadTokens + cacheCreationTokens
-// - OpenAI/默认系（input 含缓存）：分母 = max(inputTokens, 命中 tokens) + cacheCreationTokens
-//   （不再额外加 cache_read，因为它已经包含在 inputTokens 里）
-// model 缺省（例如跨模型聚合的 MonitoringSummary，没有单一 provider）时按 OpenAI/默认系口径计算，
-// 与该函数此前的行为保持一致。分母 <= 0 时返回 null，由调用方决定展示 "--"。
-export const computeCacheHitRate = (tokens: {
+// 新服务逐条归一后返回汇总分子、分母。单条事件和旧版汇总仍在这里按可用字段计算。
+export const computeCacheTokenBreakdown = (tokens: {
+  cacheHitTokens?: number;
+  cacheInputTokens?: number;
   inputTokens: number;
   cachedTokens: number;
   cacheReadTokens: number;
   cacheCreationTokens: number;
   model?: string | null;
-}): number | null => {
-  const cacheHitTokens = tokens.cacheReadTokens > 0 ? tokens.cacheReadTokens : tokens.cachedTokens;
+}) => {
+  // 明确的 read/create 桶优先；只有旧数据没有拆分桶时才回退 cached。
+  // cached 在 Anthropic 数据中可等于 read + create，不能把“仅创建缓存”算成命中。
+  const read = Math.max(0, tokens.cacheReadTokens);
+  const writeTokens = Math.max(0, tokens.cacheCreationTokens);
+  const hitTokens = tokens.cacheHitTokens ?? (read > 0 || writeTokens > 0 ? read : Math.max(0, tokens.cachedTokens));
+  const input = Math.max(0, tokens.inputTokens);
+  const inputSideTokens = tokens.cacheInputTokens ?? (isAnthropicModelSlug(tokens.model)
+    ? input + hitTokens + writeTokens
+    : Math.max(input, hitTokens) + writeTokens);
+  const missTokens = Math.max(0, inputSideTokens - hitTokens);
+  return {
+    inputSideTokens,
+    hitTokens,
+    writeTokens,
+    missTokens,
+    uncachedInputTokens: Math.max(0, missTokens - writeTokens),
+  };
+};
 
-  const inputSideTokens = isAnthropicModelSlug(tokens.model)
-    ? tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheCreationTokens
-    : Math.max(tokens.inputTokens, cacheHitTokens) + tokens.cacheCreationTokens;
-
-  if (inputSideTokens <= 0) return null;
-  return Math.min(1, cacheHitTokens / inputSideTokens);
+export const computeCacheHitRate = (
+  tokens: Parameters<typeof computeCacheTokenBreakdown>[0]
+): number | null => {
+  const { inputSideTokens, hitTokens } = computeCacheTokenBreakdown(tokens);
+  return inputSideTokens > 0 ? Math.min(1, hitTokens / inputSideTokens) : null;
 };
 
 export const buildSecondarySummaryCards = (
@@ -759,6 +773,108 @@ export const buildSecondarySummaryCards = (
     },
   ];
 };
+
+export const buildTokenSummary = (summary: MonitoringSummary, locale: string, t: TFunction) => {
+  const { inputSideTokens, hitTokens, writeTokens, uncachedInputTokens } =
+    computeCacheTokenBreakdown(summary);
+  const hitRate = computeCacheHitRate(summary);
+  const amount = (label: string, count: number) => ({
+    label,
+    value: formatCompactNumber(count),
+    valueTitle: formatFullNumber(count, locale),
+  });
+  // 构成按含缓存输入和输出计算。允许不影响显示精度的微小差异，保留上报总量。
+  const mixTotal = inputSideTokens + summary.outputTokens;
+  const canSplit = summary.totalTokens > 0 && mixTotal > 0 &&
+    inputSideTokens >= 0 && summary.outputTokens >= 0 &&
+    formatPercent(mixTotal / summary.totalTokens) === formatPercent(1);
+  const share = (count: number) => {
+    const fraction = canSplit ? count / mixTotal : undefined;
+    return { fraction, share: fraction === undefined ? null : formatPercent(fraction) };
+  };
+
+  // 旧事件可能只带合并缓存量。它参与兼容命中率，但不能当成明确上报的读取。
+  const read = Math.min(hitTokens, Math.max(0, summary.cacheReadTokens));
+  const legacy = hitTokens - read;
+  const parts = [
+    { key: 'read', label: t('monitoring.cache_read_tokens_short'), count: read },
+    { key: 'write', label: t('monitoring.token_cache_write'), count: writeTokens },
+    { key: 'legacy', label: t('monitoring.token_legacy_cache'), count: legacy },
+    { key: 'uncached', label: t('monitoring.token_uncached_input'), count: uncachedInputTokens },
+  ] as const;
+
+  const details = {
+    total: amount(t('monitoring.token_usage_total'), summary.totalTokens),
+    input: {
+      ...amount(t('monitoring.realtime_input_total'), inputSideTokens),
+      shortLabel: t('monitoring.input_tokens_short'),
+      ...share(inputSideTokens),
+    },
+    output: {
+      ...amount(t('monitoring.output_tokens_short'), summary.outputTokens),
+      ...share(summary.outputTokens),
+    },
+    reasoning: amount(t('monitoring.reasoning_tokens_short'), summary.reasoningTokens),
+    cached: amount(
+      t(legacy > 0 ? 'monitoring.cached_tokens' : 'monitoring.token_cache_total'),
+      summary.cachedTokens
+    ),
+    rate: {
+      label: t('monitoring.column_cache_hit_rate'),
+      value: hitRate === null ? '--' : formatPercent(hitRate),
+    },
+    parts: parts
+      .filter((part) => part.key !== 'legacy' || part.count > 0)
+      .map(({ key, label, count }) => ({
+        key,
+        ...amount(label, count),
+        fraction: inputSideTokens > 0 ? count / inputSideTokens : 0,
+      })),
+  };
+
+  // 概览和详情共用归一化后的输入及命中率，缓存量直接取后端汇总，不能再次加上读写。
+  const { total, input, output, reasoning, cached, rate } = details;
+  const mix = (value: string | null) => value ? `${t('monitoring.of_token_mix')} ${value}` : '--';
+  const cards: SummaryCardProps[] = [
+    {
+      ...total,
+      label: shortLabel(t, 'monitoring.total_tokens_short', 'monitoring.total_tokens'),
+      fullLabel: total.label,
+      meta: `${t('monitoring.reasoning_tokens')} ${reasoning.value}`,
+      variant: 'secondary',
+      icon: 'tokens',
+      accent: 'indigo',
+    },
+    {
+      ...input,
+      label: input.shortLabel,
+      fullLabel: input.label,
+      meta: mix(input.share),
+      variant: 'secondary',
+      icon: 'input',
+      accent: 'cyan',
+    },
+    {
+      ...output,
+      fullLabel: t('monitoring.output_tokens'),
+      meta: mix(output.share),
+      variant: 'secondary',
+      icon: 'output',
+      accent: 'violet',
+    },
+    {
+      ...rate,
+      meta: `${t('monitoring.token_cache_usage')} ${cached.value}`,
+      extra: `${cached.label} ${cached.valueTitle}`,
+      variant: 'secondary',
+      icon: 'cache',
+      accent: 'teal',
+    },
+  ];
+  return { ...details, cards };
+};
+
+export type TokenSummary = ReturnType<typeof buildTokenSummary>;
 
 export { isUsageImportFile };
 
@@ -1772,7 +1888,7 @@ export const buildRealtimeLogRows = (rows: MonitoringEventRow[]): RealtimeLogRow
   const enriched = sortedAsc.map((row) => {
     const streamKey = [row.account, row.provider, row.model, row.channel].join('::');
     const previous = metricsByStream.get(streamKey) ?? { total: 0, success: 0, pattern: [] };
-    const nextPattern = [...previous.pattern, !row.failed].slice(-10);
+    const nextPattern = row.statsIncluded ? [...previous.pattern, !row.failed].slice(-10) : previous.pattern;
     const next = {
       total: previous.total + (row.statsIncluded ? 1 : 0),
       success: previous.success + (row.statsIncluded && !row.failed ? 1 : 0),
@@ -1907,6 +2023,6 @@ export const deriveMonitoringKpiLoadingState = ({
   overviewDataStale: boolean;
   hasPresentationSnapshot: boolean;
 }): MonitoringKpiLoadingState => ({
-  kpiUpdating: overviewDataStale && hasPresentationSnapshot,
+  kpiUpdating: monitoringLoading && overviewDataStale && hasPresentationSnapshot,
   kpiFirstLoad: monitoringLoading && !hasPresentationSnapshot,
 });

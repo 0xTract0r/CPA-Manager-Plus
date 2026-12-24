@@ -1,5 +1,6 @@
 import type { AuthFileItem } from '@/types';
 import type { SourceProviderEnabledState } from '@/types/sourceInfo';
+import { maskAccountEmail, readEmailLike } from '@/utils/accountIdentity';
 import { isDisabledAuthFile } from '@/utils/quota';
 import { normalizeRecentRequestAuthIndex, type StatusBarData } from '@/utils/recentRequests';
 import { buildMonitoringAccountRowId, normalizeMonitoringProvider } from './model/accountIdentity';
@@ -240,10 +241,27 @@ export const resolveAccountDisplayText = (
   displayMode: AccountDisplayMode
 ) => {
   const fullAccount = firstReadableAccountValue(row.account, row.displayAccount);
-  const maskedAccount =
-    displayMode === 'masked'
-      ? firstReadableAccountValue(row.accountMasked, row.account, row.displayAccount)
-      : fullAccount;
+  if (displayMode === 'masked') {
+    // 备注、authLabel、渠道别名都可能携带身份；脱敏只展示安全账号标识。
+    const candidate = firstReadableAccountValue(row.accountMasked, row.account);
+    const email = readEmailLike(candidate);
+    if (email) {
+      const primary = email.includes('*') ? email : maskAccountEmail(email);
+      return { primary, secondary: '', fullAccount: primary, title: primary };
+    }
+    // 非邮箱账号：保留派生的多 key 消歧标签（如 "kuaileshifu #1"，displayAccount 与原始
+    // 账号不同）；但把仅等于原始账号/别名的裸标识（note / alias）隐藏为 ••••，避免泄漏身份。
+    const configuredPrimary = firstReadableAccountValue(row.displayAccount, row.account);
+    const primaryIsAccount =
+      !configuredPrimary ||
+      configuredPrimary === row.account ||
+      configuredPrimary === row.accountMasked ||
+      configuredPrimary === fullAccount;
+    const primary = primaryIsAccount ? '••••' : configuredPrimary;
+    return { primary, secondary: '', fullAccount: primary, title: primary };
+  }
+
+  const maskedAccount = fullAccount;
   const configuredPrimary = firstReadableAccountValue(row.displayAccount, row.account);
   const primaryIsAccount =
     !configuredPrimary ||

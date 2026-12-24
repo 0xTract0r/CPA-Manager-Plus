@@ -893,7 +893,7 @@ func NormalizeRaw(raw []byte) (Event, error) {
 		AuthIndex:                     authIndex,
 		Source:                        source,
 		SourceHash:                    hashString(sourceRaw),
-		APIKeyHash:                    hashString(apiKey),
+		APIKeyHash:                    usageCallerHash(apiKey, sourceRaw, requestedModel),
 		AccountSnapshot:               readString(record, "account_snapshot", "accountSnapshot"),
 		AuthLabelSnapshot:             readString(record, "auth_label_snapshot", "authLabelSnapshot"),
 		AuthFileSnapshot:              readString(record, "auth_file_snapshot", "authFileSnapshot"),
@@ -1315,6 +1315,22 @@ func maxInt64(left, right int64) int64 {
 		return left
 	}
 	return right
+}
+
+// usageCallerHash 为私有 CC 直连（ccbridge private route）的调用方身份派生稳定哈希。
+// 当来源是受信私有路由（compute-cheap / private-route）且携带别名时，调用方标签形如
+// "ccbridge:<alias>:sha256:<digest>"：此时直接采用其中已脱敏的 64 位十六进制摘要作为身份，
+// 既避免把 ccbridge 原始标签落库，又让同一私有调用方跨请求稳定归并。其余情况回退到
+// hashString(label)，与普通事件的身份哈希完全一致（对非 ccbridge 流量行为不变）。
+func usageCallerHash(label, source, alias string) string {
+	if (source == "compute-cheap" || source == "private-route") && alias != "" {
+		if digest, ok := strings.CutPrefix(label, "ccbridge:"+alias+":sha256:"); ok && len(digest) == 2*sha256.Size {
+			if _, err := hex.DecodeString(digest); err == nil {
+				return strings.ToLower(digest)
+			}
+		}
+	}
+	return hashString(label)
 }
 
 func hashString(value string) string {

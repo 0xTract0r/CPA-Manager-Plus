@@ -49,13 +49,12 @@ import {
   resolveUsageGranularity,
   USAGE_ANALYTICS_DEFAULT_FILTERS,
   USAGE_MODEL_DISPLAY_LIMIT,
-  type UsageAnalyticsRangeBounds,
-  type UsageAnalyticsTimeRange,
   type UsageMatrixDimension,
   type UsageMatrixMetricKey,
   type UsageTrendMetricKey,
   type UsageAnalyticsFiltersState,
   type UsageAnalyticsTab,
+  type UsageAnalyticsTimeRange,
   type UsageSelectedFilterKey,
   type UsageAnomalyAnalysis,
   type UsageHeatmapCellSelection,
@@ -98,6 +97,9 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
   return debouncedValue;
 }
 
+// 仅在同一页面会话内保留用户明确选择后台继续的滚动时间锚点。
+let pendingSnapshot: { time: number; expires: number; tab: string; range: string } | undefined;
+
 export function useUsageAnalytics() {
   const transitionLayer = usePageTransitionLayer();
   const isCurrentLayer = transitionLayer?.isCurrentLayer !== false;
@@ -122,7 +124,10 @@ export function useUsageAnalytics() {
   const fastAuthIndexRef = useRef(
     initialUiState.activeTab === 'codexFast' ? initialUiState.filters.authIndex || 'all' : 'all'
   );
-  const [nowMs, setNowMs] = useState(() => getLocalSnapshotTime() ?? Date.now());
+  const [nowMs, setNowMs] = useState(() =>
+    pendingSnapshot && pendingSnapshot.expires > Date.now() && pendingSnapshot.tab === activeTabState &&
+    pendingSnapshot.range === filters.timeRange ? pendingSnapshot.time : getLocalSnapshotTime() ?? Date.now()
+  );
   const [selectedBucketMs, setSelectedBucketMs] = useState<number | null>(null);
   const [selectedModelId, setSelectedModelId] = useState('');
   const [selectedApiKeyHash, setSelectedApiKeyHash] = useState('');
@@ -404,6 +409,7 @@ export function useUsageAnalytics() {
   );
 
   const analytics = useMonitoringAnalytics({
+    jobs: activeTabState !== 'codexFast',
     fromMs: activeTabState === 'codexFast' && !include.fast_impact ? null : bounds?.fromMs,
     toMs: bounds?.toMs,
     nowMs,
@@ -415,35 +421,45 @@ export function useUsageAnalytics() {
     throttleMs: 0,
   });
 
-  // 底层闪烁修复：dataStale（切筛选/时间范围/重刷新期间旧数据与当前 scope 不匹配）
-  // 不应该把下游数据直接置空——那会让所有依赖 analyticsData 的汇总/表格/图表瞬间归零，
-  // 造成“旧数据 -> 全空/零 -> 新数据”的闪烁。这里维护一份“上一次成功数据”的 state，
-  // dataStale 期间只要曾经成功过一次，就继续展示旧数据（视觉上叠加 UpdatingOverlay），
-  // 而不是塌陷成 null。真正的首屏（从未成功过）才应该是 null，交给 Skeleton 处理。
-  // 用 render 期条件 setState（React 官方「render 期按需调整 state」模式）替代 render 期
-  // 写 ref：新的成功数据到达时同步落库，React 立即重渲染（丢弃中间输出、不 commit、无 effect 延迟），
-  // 语义与原先「render 期同步更新 ref」等价，但对 React 保持响应式可追踪。
-  // 守卫里的 `analytics.data !== lastGood?.data` 用引用相等短路，防止 render 期 setState 无限循环。
-  // 同时记下这份数据落库时的时间区间与档位，供成本占比等卡片在刷新期间标注“正在展示的旧数据区间”。
+  // 只有完整结果可以成为上一次成功快照。上期对比未完成时单独展示本期。
   const [lastGood, setLastGood] = useState<{
     data: NonNullable<typeof analytics.data>;
-    bounds: UsageAnalyticsRangeBounds | null;
+    tab: UsageAnalyticsTab;
+    grain: string;
     timeRange: UsageAnalyticsTimeRange;
-  } | null>(null);
+    // 记下该份成功数据落库时的区间，供刷新/切档期间标注“正在展示的旧数据区间”。
+    bounds: typeof bounds;
+    session?: object;
+  }>();
   if (!analytics.dataStale && analytics.data && analytics.data !== lastGood?.data) {
-    setLastGood({ data: analytics.data, bounds, timeRange: filters.timeRange });
+    setLastGood({
+      data: analytics.data,
+      tab: activeTabState,
+      grain: resolvedGranularity,
+      timeRange: filters.timeRange,
+      bounds,
+      session: analytics.session,
+    });
   }
-  const lastGoodAnalyticsData = lastGood?.data ?? null;
+  const lastGoodAnalyticsData = lastGood && lastGood.session === analytics.session &&
+    lastGood.tab === activeTabState && lastGood.grain === resolvedGranularity ? lastGood.data : null;
   const hasPreviousAnalyticsData = lastGoodAnalyticsData !== null;
-  const isFirstLoad = analytics.loading && !hasPreviousAnalyticsData;
-  const isUpdating = (analytics.loading || analytics.dataStale) && hasPreviousAnalyticsData;
-  // 刷新、切换范围或请求失败时页面仍展示上一份成功数据，此时对外给出那份数据对应的区间。
-  const previousBounds =
-    hasPreviousAnalyticsData &&
-    (analytics.loading || analytics.dataStale || Boolean(analytics.error))
-      ? (lastGood?.bounds ?? undefined)
-      : undefined;
-  const previousTimeRange = previousBounds ? lastGood?.timeRange : undefined;
+  const backgroundAnchor = useRef<typeof pendingSnapshot>(undefined);
+  useEffect(() => {
+    backgroundAnchor.current = analytics.background && analytics.loading ?
+      { time:nowMs, expires:Date.now()+15*60_000, tab:activeTabState,range:filters.timeRange } : undefined;
+  }, [analytics.background,analytics.loading,nowMs,activeTabState,filters.timeRange]);
+  useEffect(() => {
+    pendingSnapshot=undefined;
+    return () => {pendingSnapshot=backgroundAnchor.current;};
+  }, []);
+  const partial = analytics.progress?.partial;
+  const isFirstLoad = analytics.loading && !hasPreviousAnalyticsData && !partial;
+  const isUpdating = analytics.loading && hasPreviousAnalyticsData && !partial;
+  const previousBounds = hasPreviousAnalyticsData && !partial &&
+    (analytics.dataStale || analytics.loading || analytics.error || analytics.cancelled)
+    ? (lastGood?.bounds ?? undefined)
+    : undefined;
 
   const filterSelectorsInclude = useMemo(() => buildUsageAnalyticsFilterSelectorsInclude(), []);
   const filterSelectorsDataScopeKey = useMemo(
@@ -455,6 +471,7 @@ export function useUsageAnalytics() {
     [presentationRangeScopeKey, debouncedSearchQuery]
   );
   const filterSelectorsAnalytics = useMonitoringAnalytics({
+    jobs: true,
     fromMs: activeTabState === 'codexFast' ? null : bounds?.fromMs,
     toMs: bounds?.toMs,
     nowMs,
@@ -498,7 +515,7 @@ export function useUsageAnalytics() {
     throttleMs: 0,
   });
 
-  const analyticsData = analytics.dataStale ? lastGoodAnalyticsData : analytics.data;
+  const analyticsData = partial ?? (analytics.dataStale ? lastGoodAnalyticsData : analytics.data);
   const filterSelectorsData = filterSelectorsAnalytics.dataStale
     ? null
     : filterSelectorsAnalytics.data;
@@ -710,8 +727,8 @@ export function useUsageAnalytics() {
     ]
   );
   const selectedApiKeyTimelineAnalytics = useMonitoringAnalytics({
-    fromMs: activeTabState === 'apiKeys' && selectedApiKeyFilterHash ? bounds?.fromMs : undefined,
-    toMs: activeTabState === 'apiKeys' && selectedApiKeyFilterHash ? bounds?.toMs : undefined,
+    fromMs: activeTabState === 'apiKeys' && !analytics.cancelled && !analytics.dataStale && selectedApiKeyFilterHash ? bounds?.fromMs : undefined,
+    toMs: activeTabState === 'apiKeys' && !analytics.cancelled && !analytics.dataStale && selectedApiKeyFilterHash ? bounds?.toMs : undefined,
     nowMs,
     dataScopeKey: selectedApiKeyTimelineDataScopeKey,
     searchQuery: debouncedSearchQuery,
@@ -915,9 +932,13 @@ export function useUsageAnalytics() {
   }, []);
 
   const refresh = useCallback(() => {
-    setNowMs(getLocalSnapshotTime() ?? Date.now());
+    pendingSnapshot = undefined;
+    const nextTime = getLocalSnapshotTime() ?? Date.now();
+    setNowMs(nextTime);
     void loadApiKeyAliases();
     void loadMonitoringMeta();
+    // 新的时间锚点会自动发请求，避免先强刷一次旧时间范围。
+    if (analytics.cancel && nextTime !== nowMs) return;
     void analytics.refresh({ force: true });
     void filterSelectorsAnalytics.refresh({ force: true });
     if (selectedApiKeyTimelineAnalytics.enabled) {
@@ -933,6 +954,7 @@ export function useUsageAnalytics() {
       void heatmapDateAnalytics.refresh({ force: true });
     }
   }, [
+    nowMs,
     analytics,
     apiKeyTrendAnalytics,
     filterSelectorsAnalytics,
@@ -952,15 +974,34 @@ export function useUsageAnalytics() {
     activeTab: activeTabState,
     setActiveTab,
     bounds,
-    previousBounds,
-    previousTimeRange,
     resolvedGranularity,
     loading: analytics.loading,
-    // isUpdating: 已有过成功数据、正在刷新/切筛选中——UI 应该继续展示旧数据并叠加轻量遮罩，
-    // 不应该切到骨架屏或空态。
     isUpdating,
-    // isFirstLoad: 从未成功获取过数据的首屏加载——UI 应该展示骨架屏占位。
     isFirstLoad,
+    progress: analytics.progress,
+    cancelled: analytics.cancelled,
+    background: analytics.background,
+    previousBounds,
+    previousTimeRange: previousBounds ? lastGood?.timeRange : undefined,
+    noSnapshot: !hasPreviousAnalyticsData && !partial,
+    selectorError: filterSelectorsAnalytics.error,
+    keepRunning: () => {
+      analytics.keepRunning?.();
+      filterSelectorsAnalytics.keepRunning?.();
+    },
+    cancelAnalysis: () => {
+      pendingSnapshot=undefined;
+      analytics.cancel?.();
+      filterSelectorsAnalytics.cancel?.();
+      selectedApiKeyTimelineAnalytics.cancel?.();
+      heatmapDateAnalytics.cancel?.();
+    },
+    retryAnalysis: () => {
+      void analytics.refresh({force:true,retry:true});
+      if (filterSelectorsAnalytics.cancelled) void filterSelectorsAnalytics.refresh({force:true});
+    },
+    retrySelectors: () => void filterSelectorsAnalytics.refresh({force:true,retry:true}),
+    // 合并 analytics 请求错误与 monitoring meta 错误（HEAD）。
     error: analytics.error || monitoringMetaError,
     enabled: analytics.enabled,
     apiKeyDisplayMap,

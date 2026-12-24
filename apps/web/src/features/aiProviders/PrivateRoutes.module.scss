@@ -1,0 +1,155 @@
+@use '@/styles/variables' as *;
+@use '@/styles/mixins' as *;
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $spacing-md;
+}
+
+.header,
+.summary,
+.controls {
+  display: flex;
+  gap: $spacing-sm;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.header {
+  @media (max-width: 380px) {
+    :global(.btn) svg {
+      display: none;
+    }
+  }
+}
+
+.title {
+  @include button-reset;
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-sm;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  border-radius: $radius-sm;
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 3px;
+  }
+}
+
+.count {
+  padding: 2px 8px;
+  border-radius: $radius-full;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.row {
+  display: grid;
+  gap: $spacing-md;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(280px, 28%);
+  align-items: center;
+  border-top: 1px solid var(--border-color);
+  padding-top: $spacing-md;
+  font-size: 13px;
+
+  @media (max-width: 1050px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 580px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: $spacing-sm;
+  }
+}
+
+.block {
+  display: grid;
+  gap: $spacing-xs;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  strong {
+    font-size: 14px;
+  }
+
+  code {
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+}
+
+.controls {
+  justify-content: flex-end;
+  @media (max-width: 1050px) {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  > span {
+    display: inline-flex;
+    margin-right: $spacing-sm;
+    white-space: nowrap;
+
+    @media (max-width: 380px) {
+      flex-basis: 100%;
+    }
+
+    &:focus-within {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 3px;
+    }
+  }
+}
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.form,
+.panel {
+  :global(.form-group) {
+    margin: 0;
+    min-width: 0;
+  }
+}
+
+.summary {
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: $spacing-md;
+  font-size: 14px;
+}
+
+.pair {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (max-width: 520px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.vision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  label {
+    font-size: 14px;
+    font-weight: 500;
+  }
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

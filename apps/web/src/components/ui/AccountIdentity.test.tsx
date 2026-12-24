@@ -265,6 +265,15 @@ describe('AccountEmailReveal hover availability', () => {
     }
   );
 
+  it('allows the monitoring column to reveal at 150 ms while preserving the default', () => {
+    const trigger = render({ displayMode: 'masked', openDelayMs: 150 });
+    act(() => trigger.props.onMouseEnter());
+    advance(149);
+    expect(dialogs()).toHaveLength(0);
+    advance(1);
+    expect(dialogs()).toHaveLength(1);
+  });
+
   it('cancels a brief pointer pass', () => {
     const trigger = render({ displayMode: 'masked' });
     act(() => trigger.props.onMouseEnter());

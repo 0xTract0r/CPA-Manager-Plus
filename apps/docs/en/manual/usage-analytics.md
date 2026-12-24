@@ -34,6 +34,16 @@ Start with time range and granularity:
 
 Filters include model, API key, provider, status, auth file, latency, and cache state. Once filters are applied, trend charts, rankings, and preview rows all use the same request set.
 
+## Long date ranges
+
+Choose a custom range in Overview to analyze six months or a year. For ranges over one day, supported Manager Servers run standard analytics and filter queries as jobs. The first scan can take longer than 30 seconds. Progress counts only processed requests and tokens. Each partial day at the edges counts as one date segment.
+
+- Choose **Run in background** before navigating away. Return to the same range in the same browser tab. A page reload or server restart requires a new query. Jobs run for up to 15 minutes. Completed results remain available for up to 15 minutes and may be evicted earlier if the queue fills.
+- Changing the query stops the old request. **Cancel analysis** stops the active query. Previous results are labeled with their original dates.
+- Current results are available while the comparison is running. Retry a failed comparison or filter list independently.
+
+The server builds persistent SQLite summaries for complete days on demand. It separates time zones and granularities, recalculates costs using current prices and invalidates affected blocks on inserts, updates or deletions. Partial days, filtered queries and some specialized views still use raw records. Older servers continue to use synchronous queries.
+
 ## Main Views
 
 - **Overview**: request count, tokens, cost, failure rate, and latency.

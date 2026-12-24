@@ -1686,6 +1686,8 @@ func TestIsCPAPluginManagementPath(t *testing.T) {
 		{path: "/v0/management/accounts", want: false},
 		{path: "/v0/management/accounts/", want: false},
 		{path: "/v0/management/config", want: false},
+		{path: "/v0/management/config/cc-bridge", want: false},
+		{path: "/v0/management/config/private-routes", want: false},
 		{path: "/v0/management/reload", want: false},
 		{path: "/v0/management/plugins/demo/custom", want: false},
 		{path: "/v0/management/plugin-store/demo/install", want: false},

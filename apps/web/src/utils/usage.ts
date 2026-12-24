@@ -180,6 +180,9 @@ export interface UsageResponseHeaderMetadata {
 }
 
 export interface UsageDetail {
+  conversation_title?: string;
+  conversation_mode?: string;
+  conversation_fixed?: boolean;
   telemetry?: RequestTelemetry;
   timestamp: string;
   source: string;
@@ -1206,29 +1209,36 @@ export function extractTotalTokens(detail: unknown): number {
   );
 }
 
-export function calculateCost(
-  detail: Pick<
-    UsageDetail,
-    | 'tokens'
-    | '__modelName'
-    | '__requestedModel'
-    | '__resolvedModel'
-    | 'service_tier'
-    | 'serviceTier'
-    | 'request_service_tier'
-    | 'requestServiceTier'
-    | 'response_service_tier'
-    | 'responseServiceTier'
-    | 'executor_type'
-    | 'executorType'
-    | 'provider'
-    | 'auth_provider_snapshot'
-    | 'authProviderSnapshot'
-    | 'auth_type'
-    | 'authType'
-  >,
+type CostDetail = Pick<
+  UsageDetail,
+  | 'tokens'
+  | '__modelName'
+  | '__requestedModel'
+  | '__resolvedModel'
+  | 'service_tier'
+  | 'serviceTier'
+  | 'request_service_tier'
+  | 'requestServiceTier'
+  | 'response_service_tier'
+  | 'responseServiceTier'
+  | 'executor_type'
+  | 'executorType'
+  | 'provider'
+  | 'auth_provider_snapshot'
+  | 'authProviderSnapshot'
+  | 'auth_type'
+  | 'authType'
+>;
+
+export function calculateCost(detail: CostDetail, modelPrices: Record<string, ModelPrice>): number {
+  return calculateCostIfPriced(detail, modelPrices) ?? 0;
+}
+
+// 行展示需要区分缺价和零费用，合计与导出沿用缺价计零的数值口径。
+export function calculateCostIfPriced(
+  detail: CostDetail,
   modelPrices: Record<string, ModelPrice>
-): number {
+): number | null {
   const resolvedModel = detail.__resolvedModel || '';
   const analyticsModel = detail.__modelName || '';
   const requestedModel = detail.__requestedModel || analyticsModel;
@@ -1256,7 +1266,7 @@ export function calculateCost(
           : (behaviorFallback?.completion ?? 0),
       }
     : officialCandidatePrice;
-  if (!basePrice) return 0;
+  if (!basePrice) return null;
 
   const identity = [
     detail.executor_type,

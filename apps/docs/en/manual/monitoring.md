@@ -29,6 +29,8 @@ Accounts are grouped by provider and account identity. Claude and Codex credenti
 
 Failure summaries are sanitized. Raw failure bodies stay in local SQLite and are not exposed through normal APIs or JSONL exports.
 
+Overview windows longer than 24 hours run as background jobs. Live logs refresh independently. Long unfiltered windows reuse complete days and recompute partial days. Previous results are labeled while switching ranges. Cancelling pauses automatic overview refresh until you retry, refresh manually or change the selection.
+
 ## Common Investigation Flow
 
 1. Select the time range first. Use a short range for active incidents and a larger range for trend review.

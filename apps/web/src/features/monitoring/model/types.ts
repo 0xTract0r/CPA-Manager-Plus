@@ -1,3 +1,4 @@
+import type { AnalyticsProgress } from '@/services/api/analyticsJob';
 import type { RequestTelemetry } from '@/features/performance/types';
 import type {
   ApiKeyAlias,
@@ -153,6 +154,9 @@ export type MonitoringFailureRow = {
 };
 
 export type MonitoringEventRow = {
+  conversationTitle?: string;
+  conversationMode?: string;
+  conversationFixed?: boolean;
   telemetry?: RequestTelemetry;
   id: string;
   timestamp: string;
@@ -213,6 +217,7 @@ export type MonitoringEventRow = {
   cacheReadTokens: number;
   cacheCreationTokens: number;
   totalTokens: number;
+  costPriced?: boolean;
   totalCost: number;
   reasoningEffort?: string;
   serviceTier?: string;
@@ -235,6 +240,8 @@ export type MonitoringEventRow = {
 };
 
 export type MonitoringSummary = {
+  cacheHitTokens?: number;
+  cacheInputTokens?: number;
   totalCalls: number;
   successCalls: number;
   failureCalls: number;
@@ -389,6 +396,7 @@ export type MonitoringMetadata = {
 };
 
 export interface MonitoringScopeFilters {
+  sessionId?: string;
   unresolvedModel?: string;
   authIndex?: string;
   requestId?: string;
@@ -425,6 +433,15 @@ export interface UseMonitoringDataParams {
 }
 
 export interface UseMonitoringDataReturn {
+  overview: {
+    loading: boolean;
+    hasData: boolean;
+    error: string;
+    progress?: AnalyticsProgress;
+    cancelled?: boolean;
+    cancel: () => void;
+    retry: () => void;
+  };
   loading: boolean;
   error: string;
   authFiles: AuthFileItem[];
@@ -463,6 +480,7 @@ export interface UseMonitoringDataReturn {
   // 仅在「切时间窗」转场时为 true(同窗后台刷新恒 false)，供 KPI 卡片「更新中」遮罩判定。
   overviewDataStale: boolean;
   hasPresentationSnapshot: boolean;
+  refreshTitles: () => void;
   refreshMeta: (
     showLoading?: boolean,
     options?: { forceOverview?: boolean }
@@ -472,8 +490,10 @@ export interface UseMonitoringDataReturn {
 
 export type MonitoringMetaPayload = {
   authFiles: AuthFileItem[];
-  authFilesLoaded: boolean;
+  authFilesLoaded?: boolean;
   channels: MonitoringChannelMeta[];
-  channelsLoaded: boolean;
+  channelsLoaded?: boolean;
   error: string;
+  authFailed?: boolean;
+  channelsFailed?: boolean;
 };

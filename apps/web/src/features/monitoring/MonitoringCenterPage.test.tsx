@@ -8,6 +8,7 @@ import { MonitoringSummarySection } from '@/features/monitoring/components/Monit
 import {
   buildPrimarySummaryCards,
   buildSecondarySummaryCards,
+  buildTokenSummary,
 } from '@/features/monitoring/model/monitoringCenterPageModel';
 import { resolveMonitoringDimensionCounts } from '@/features/monitoring/model/monitoringAnalyticsModel';
 import type { MonitoringSummary } from '@/features/monitoring/hooks/useMonitoringData';
@@ -51,6 +52,16 @@ const t = ((key: string, options?: Record<string, unknown>) => {
     'monitoring.success_calls': 'Success calls',
     'monitoring.failure_calls': 'Failure calls',
     'monitoring.total_tokens': 'Total Tokens',
+    'monitoring.token_usage_total': 'Total Tokens',
+    'monitoring.realtime_input_total': 'Input including cache',
+    'monitoring.input_tokens_short': 'Input',
+    'monitoring.output_tokens_short': 'Output',
+    'monitoring.token_cache_write': 'Write',
+    'monitoring.token_uncached_input': 'Uncached input',
+    'monitoring.token_cache_total': 'Cache reads and writes',
+    'monitoring.token_cache_usage': 'Cache usage',
+    'monitoring.reasoning_tokens_short': 'Reasoning',
+    'monitoring.column_cache_hit_rate': 'Cache hit rate',
     'monitoring.input_tokens': 'Input Tokens',
     'monitoring.output_tokens': 'Output Tokens',
     'monitoring.cached_tokens': 'Cached Tokens',
@@ -169,13 +180,15 @@ describe('MonitoringCenterPage quota refresh wiring', () => {
 });
 
 describe('MonitoringCenterPage summary cards', () => {
-  it('renders all request monitoring summary metrics in one ordered grid with large values intact', () => {
+  it('separates total usage and cache breakdown while retaining exact counts', () => {
     const summary: MonitoringSummary = {
       totalCalls: 25_500,
       successCalls: 23_600,
       failureCalls: 1_900,
       successRate: 0.999,
-      inputTokens: 2_783_500_000,
+      inputTokens: 2_228_000_000,
+      cacheInputTokens: 2_783_500_000,
+      cacheHitTokens: 444_400_000,
       outputTokens: 11_700_000,
       reasoningTokens: 5_000_000,
       // 真实语义：cachedTokens 是后端 compatCachedExpr 的权威缓存全量，等于
@@ -206,10 +219,27 @@ describe('MonitoringCenterPage summary cards', () => {
       locale: 'en',
       t,
     });
-    const secondaryCards = buildSecondarySummaryCards(summary, 'en', t);
+    const tokens = buildTokenSummary(summary, 'en', t);
+
+    const overview = renderToStaticMarkup(
+      <MonitoringSummarySection
+        primaryCards={primaryCards}
+        tokenSummary={tokens}
+        detailsLabel="Stats details"
+      />
+    );
+    expect(overview).toContain('aria-expanded="false"');
+    expect(overview.match(/<strong\b/g)).toHaveLength(8);
+    expect(overview).not.toContain('data-testid="token-usage"');
+    const cacheCard = overview.slice(overview.indexOf('Cache hit rate'));
+    expect(cacheCard).toMatch(/<strong[^>]*>16\.0%<\/strong>/);
+    expect(cacheCard).toContain('>Cache usage 999.9M</span>');
+    expect(cacheCard).toContain('Cache reads and writes 999,900,000');
+    expect(overview).toContain('Share 99.6%');
+    expect(overview).toContain('Share 0.4%');
 
     const html = renderToStaticMarkup(
-      <MonitoringSummarySection primaryCards={primaryCards} secondaryCards={secondaryCards} />
+      <MonitoringSummarySection primaryCards={primaryCards} tokenSummary={tokens} />
     );
     const labels = [
       'Total calls',
@@ -217,9 +247,10 @@ describe('MonitoringCenterPage summary cards', () => {
       'Failure calls',
       'Estimated Cost',
       'Total Tokens',
-      'Input Tokens',
-      'Output Tokens',
-      'Cached Tokens',
+      'Input including cache',
+      'Reasoning',
+      'Cache hit rate',
+      'Uncached input',
     ];
     let previousIndex = -1;
 
@@ -230,23 +261,34 @@ describe('MonitoringCenterPage summary cards', () => {
     });
 
     expect(html).toContain('_summaryGrid');
-    expect(html.match(/<strong/g)).toHaveLength(8);
+    expect(html.match(/data-testid="token-usage"/g)).toHaveLength(1);
+    const [usage, cache] = html.split('data-testid="cache-summary"');
+    expect(usage).toContain('data-testid="token-summary"');
+    expect(usage).toContain('Input including cache');
+    expect(usage).toContain('data-bucket="output"');
+    expect(usage).not.toContain('data-bucket="read"');
+    expect(cache).toContain('data-bucket="read"');
+    expect(cache).toContain('data-bucket="write"');
+    expect(cache).toContain('data-bucket="uncached"');
     expect(html).toContain('25.5K');
     expect(html).toContain('1.9K');
     expect(html).toContain('2.8B');
-    // 缓存卡片显示权威 cachedTokens（999_900_000），不是三项相加的翻倍值（旧基线 3.6B / 3,595,200,000）。
+    // 输入浮层保留权威 cachedTokens（999_900_000），不是三项相加的翻倍值（旧基线 3.6B / 3,595,200,000）。
     expect(html).toContain('999.9M');
     expect(html).toContain('role="tooltip"');
     expect(html).toContain('2,795,200,000');
     expect(html).toContain('2,783,500,000');
     expect(html).toContain('999,900,000');
     expect(html).toContain('$9,999,999.99');
-    expect(html).toContain('Reasoning 5.0M');
-    expect(html).toContain('Share 99.6%');
-    expect(html).toContain('Share 0.4%');
-    expect(html).toContain('Hit rate 13.3%');
-    expect(html).not.toContain('Create 555.5M');
-    expect(html).not.toContain('Read 444.4M');
+    expect(html).toContain('5.0M');
+    expect(usage).toContain('99.6%');
+    expect(usage).toContain('0.4%');
+    expect(html).toContain('16.0%');
+    expect(html).toContain('444.4M');
+    expect(html).toContain('555.5M');
+    expect(html).toContain('1,783,600,000');
+    expect(html).toContain('Cache reads and writes 999.9M');
+    expect(html).not.toContain('3,595,200,000');
 
     // 锁死不变量：权威缓存 = cache_read + cache_creation（真实语义），且缓存永远 < 总 token。
     // 防止缓存卡片再退回「cachedTokens + cacheReadTokens + cacheCreationTokens」翻倍展示。
@@ -258,7 +300,6 @@ describe('MonitoringCenterPage summary cards', () => {
     const html = renderToStaticMarkup(
       <MonitoringSummarySection
         primaryCards={[]}
-        secondaryCards={[]}
         scopeText="Current stats window: Today"
       />
     );
@@ -268,14 +309,14 @@ describe('MonitoringCenterPage summary cards', () => {
 
   it('omits the scope caption when scopeText is not provided', () => {
     const html = renderToStaticMarkup(
-      <MonitoringSummarySection primaryCards={[]} secondaryCards={[]} />
+      <MonitoringSummarySection primaryCards={[]} />
     );
 
     expect(html).not.toContain('Current stats window');
   });
 
   it('shows legacy cache hit rate against input tokens', () => {
-    const secondaryCards = buildSecondarySummaryCards(
+    const tokens = buildTokenSummary(
       {
         totalCalls: 1,
         successCalls: 1,
@@ -303,13 +344,11 @@ describe('MonitoringCenterPage summary cards', () => {
       'en',
       t
     );
-    const cachedCard = secondaryCards.find((card) => card.label === 'Cached Tokens');
-
-    expect(cachedCard?.meta).toBe('Hit rate 93.2%');
+    expect(tokens.rate.value).toBe('93.2%');
   });
 
   it('uses one input-side cache hit rate for fine-grained cache fields', () => {
-    const secondaryCards = buildSecondarySummaryCards(
+    const tokens = buildTokenSummary(
       {
         totalCalls: 1,
         successCalls: 1,
@@ -337,9 +376,7 @@ describe('MonitoringCenterPage summary cards', () => {
       'en',
       t
     );
-    const cachedCard = secondaryCards.find((card) => card.label === 'Cached Tokens');
-
-    expect(cachedCard?.meta).toBe('Hit rate 27.3%');
+    expect(tokens.rate.value).toBe('27.3%');
   });
 
   it('uses the normalized GPT-5.6 cache hit rate from analytics', () => {
@@ -560,7 +597,9 @@ describe('MonitoringCenterPage account card', () => {
 
     const maskedCard = renderCard('masked');
     expect(maskedCard).toContain('>ver***@example.com</span>');
-    expect(maskedCard).toContain('very-long-account-name@example.com');
+    // 隐私：脱敏模式不再渲染完整邮箱（origin/main 的 privateText 门禁）。
+    expect(maskedCard).not.toContain('very-long-account-name@example.com');
+    // 套餐展示非身份信息，脱敏模式仍保留（HEAD 的 plan presentation）。
     expect(maskedCard).toContain('Business 5x');
     expect(maskedCard).toContain('title="Business Premium 5x"');
     expect(maskedCard).not.toContain('self_serve_business_prolite');

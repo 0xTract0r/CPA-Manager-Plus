@@ -44,6 +44,7 @@ import {
 } from '@/types';
 import { createConfigMutationLock } from './model/configMutationLock';
 import { buildProviderDeleteSecondConfirmation } from './model/deleteConfirmation';
+import { PrivateRoutes } from './PrivateRoutes';
 import styles from './AiProvidersPage.module.scss';
 
 const PROVIDER_TABLE_DEFAULT_PAGE_SIZE = 10;
@@ -230,7 +231,9 @@ export function AiProvidersPage() {
     config?.openaiCompatibility,
   ]);
 
+  const [routesRefresh, setRoutesRefresh] = useState(0);
   const handleRecentRequestsRefresh = useCallback(async () => {
+    setRoutesRefresh((n) => n + 1);
     await refreshRecentRequests();
   }, [refreshRecentRequests]);
 
@@ -1686,6 +1689,10 @@ export function AiProvidersPage() {
               )}
           </Card>
         </div>
+
+        {!__DEMO_SITE__ && isCurrentLayer && (
+          <PrivateRoutes disabled={actionsDisabled} refresh={routesRefresh} />
+        )}
       </div>
 
       <ProviderDetailDrawer

@@ -36,6 +36,7 @@ interface DropdownMenuProps {
   triggerIcon?: ReactNode;
   triggerClassName?: string;
   triggerTitle?: string;
+  menuClassName?: string;
   align?: 'start' | 'end';
   disabled?: boolean;
 }
@@ -51,6 +52,7 @@ export function DropdownMenu({
   triggerIcon,
   triggerClassName,
   triggerTitle,
+  menuClassName,
   align = 'end',
   disabled = false,
 }: DropdownMenuProps) {
@@ -273,7 +275,7 @@ export function DropdownMenu({
               role="menu"
               aria-label={ariaLabel}
               tabIndex={-1}
-              className={styles.menu}
+              className={[styles.menu, menuClassName].filter(Boolean).join(' ')}
               style={
                 position
                   ? { top: position.top, left: position.left }

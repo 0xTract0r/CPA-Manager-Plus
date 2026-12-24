@@ -46,12 +46,24 @@ export const buildRealtimeSourceDisplay = (
   t: TFunction,
   accountDisplayMode: AccountDisplayMode = 'masked'
 ) => {
-  const channel = hasReadableRealtimeValue(row.channel) ? row.channel.trim() : '';
-  const provider = hasReadableRealtimeValue(row.provider) ? row.provider.trim() : '';
-  const host = hasReadableRealtimeValue(row.channelHost) ? row.channelHost.trim() : '';
-  const note = hasReadableRealtimeValue(row.accountNote) ? row.accountNote!.trim() : '';
-  const fullAccount = firstReadable(row.account, row.authLabel, row.accountMasked);
-  const maskedAccount = firstReadable(row.accountMasked, row.authLabel, row.account);
+  const rawNote = hasReadableRealtimeValue(row.accountNote) ? row.accountNote!.trim() : '';
+  // 脱敏模式下账号备注属于自由文本身份信息：备注本身以及与备注相同的 source/authLabel
+  // （authMeta.label 默认取备注）都从展示/title 中剔除；完整模式保持原文。
+  const isMasked = accountDisplayMode !== 'full';
+  const note = isMasked ? '' : rawNote;
+  const hideNote = (value: string | null | undefined) =>
+    isMasked && rawNote && String(value || '').trim() === rawNote ? '' : value;
+  const channel = firstReadable(hideNote(row.channel));
+  const provider = firstReadable(hideNote(row.provider));
+  const host = firstReadable(hideNote(row.channelHost));
+  // 缺邮箱时 account 与 accountMasked 也可能从 authLabel 回填为同一条备注。
+  const fullAccount = firstReadable(hideNote(row.account), hideNote(row.authLabel), hideNote(row.accountMasked));
+  const maskedAccountValue = firstReadable(hideNote(row.accountMasked), hideNote(row.account));
+  // 脱敏模式下邮箱账号走安全脱敏；非邮箱账号保留原值但不注入 •••• 占位，
+  // 以免占位符挤占 HEAD 的 opaque-id(#781)/unknown-provider(#686) 回退优先级。
+  const maskedAccount = readEmailLike(maskedAccountValue) && !maskedAccountValue.includes('*')
+    ? maskAccountEmail(maskedAccountValue)
+    : maskedAccountValue;
   const accountEmail = readEmailLike(fullAccount);
   const accountEmailMasked = accountEmail
     ? firstReadable(
@@ -60,14 +72,24 @@ export const buildRealtimeSourceDisplay = (
       )
     : '';
   const account = accountDisplayMode === 'full' ? fullAccount : maskedAccount;
-  const fullSource = firstReadable(row.source, row.account, row.authLabel, row.sourceMasked);
-  const maskedSource = firstReadable(
-    row.sourceMasked,
-    row.accountMasked,
-    row.authLabel,
-    row.source
+  const fullSource = firstReadable(
+    hideNote(row.source),
+    hideNote(row.account),
+    hideNote(row.authLabel),
+    hideNote(row.sourceMasked)
   );
-  const source = accountDisplayMode === 'full' ? fullSource : maskedSource;
+  const maskedSource = firstReadable(
+    hideNote(row.sourceMasked),
+    hideNote(row.accountMasked),
+    hideNote(row.authLabel),
+    hideNote(row.source)
+  );
+  // 脱敏模式下 source 走邮箱安全脱敏，避免把完整邮箱泄漏进展示/title。
+  const safeMaskedSource =
+    readEmailLike(maskedSource) && !maskedSource.includes('*')
+      ? maskAccountEmail(maskedSource)
+      : maskedSource;
+  const source = accountDisplayMode === 'full' ? fullSource : safeMaskedSource;
   const nonGenericChannel =
     channel && !isProviderLikeMonitoringLabel(channel, provider) ? channel : '';
   const nonGenericSource = source && !isProviderLikeMonitoringLabel(source, provider) ? source : '';
@@ -153,9 +175,11 @@ export const buildRealtimeSourceDisplay = (
         ]
       : [];
   const requestMetadataTitle = requestMetadata.filter(hasReadableRealtimeValue).join('\n');
-  const title = Array.from(
-    new Set(
-      [
+  // 脱敏模式 title 只含已脱敏值：不再把完整邮箱/备注塞进原生 title 旁路泄漏；
+  // 完整模式额外附加请求元数据（client IP / UA / session 等）。
+  const titleCandidates = isMasked
+    ? [primary, meta, safeMaskedSource, maskedAccount, host, provider]
+    : [
         primary,
         meta,
         fullSource,
@@ -165,7 +189,14 @@ export const buildRealtimeSourceDisplay = (
         host,
         provider,
         ...requestMetadata,
-      ].filter(hasReadableRealtimeValue)
+      ];
+  const title = Array.from(
+    new Set(
+      titleCandidates
+        .map((value) =>
+          isMasked && readEmailLike(value) && !value.includes('*') ? maskAccountEmail(value) : value
+        )
+        .filter(hasReadableRealtimeValue)
     )
   ).join(' · ');
 

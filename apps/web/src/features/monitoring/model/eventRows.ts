@@ -1,7 +1,7 @@
 import type { CredentialInfo } from '@/types/sourceInfo';
 import { buildSourceInfoMap, resolveSourceDisplay } from '@/utils/sourceResolver';
 import {
-  calculateCost,
+  calculateCostIfPriced,
   normalizeAuthIndex,
   type ModelPrice,
   type UsageDetailWithEndpoint,
@@ -158,7 +158,7 @@ export const buildEventRows = (
       const latencyMs = toDurationMs(detail.latency_ms);
       const ttftMs = toDurationMs(detail.ttft_ms);
       const tokensPerSecond = calculateOutputTokensPerSecond(outputTokens, latencyMs);
-      const totalCost = calculateCost(detail, modelPrices);
+      const cost = calculateCostIfPriced(detail, modelPrices);
       const statsIncluded = detail.failed === true || inputTokens > 0 || outputTokens > 0;
       const dayKey = buildLocalDayKey(timestampMs);
       const hourLabel = buildHourLabel(timestampMs);
@@ -286,7 +286,8 @@ export const buildEventRows = (
         cacheReadTokens,
         cacheCreationTokens,
         totalTokens,
-        totalCost,
+        totalCost: cost ?? 0,
+        costPriced: cost !== null,
         responseModel,
         sessionId,
         parentSessionId,
@@ -308,8 +309,12 @@ export const buildEventRows = (
         headerErrorCode,
         headerTraceId,
         requestId: requestId || undefined,
+        conversationTitle: readString(detail.conversation_title) || undefined,
+        conversationMode: detail.conversation_mode,
+        conversationFixed: detail.conversation_fixed,
         taskKey,
         searchText: buildSearchText(
+          detail.conversation_title,
           detail.__modelName,
           sourceLabel,
           authMeta?.account,

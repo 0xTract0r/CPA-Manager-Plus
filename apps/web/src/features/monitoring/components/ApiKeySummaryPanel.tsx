@@ -3,6 +3,7 @@ import type { TFunction } from 'i18next';
 import { IconChevronDown, IconChevronUp, IconCopy, IconInfo, IconKey } from '@/components/ui/icons';
 import type { MonitoringApiKeyRow } from '@/features/monitoring/hooks/useMonitoringData';
 import { useNotificationStore } from '@/stores';
+import { useAccountPrivacyStore } from '@/stores/useAccountPrivacyStore';
 import { copyToClipboard } from '@/utils/clipboard';
 import { formatInUtc8 } from '@/utils/datetime';
 import { formatCompactNumber, formatUsd } from '@/utils/usage';
@@ -27,6 +28,7 @@ type ApiKeyPaginationState = {
 };
 
 type ApiKeySummaryPanelProps = {
+  maskedKeyLabel?: (hash: string) => string;
   embedded?: boolean;
   rows: MonitoringApiKeyRow[];
   columns: ApiKeyOverviewColumn[];
@@ -163,23 +165,27 @@ const buildApiKeySummaryMetrics = (
 ];
 
 function ApiKeySummaryPrimary({
+  maskedKeyLabel,
   row,
   expanded,
   onToggle,
   onCopyText,
   t,
 }: {
+  maskedKeyLabel?: (hash: string) => string;
   row: MonitoringApiKeyRow;
   expanded: boolean;
   onToggle: () => void;
   onCopyText: (text: string) => void;
   t: TFunction;
 }) {
-  const secondaryText = buildApiKeySecondaryText(row);
-  const keyLabel = row.isUnknown
+  const maskIdentity = useAccountPrivacyStore((state) => state.maskEmails);
+  const secondaryText = maskIdentity ? '' : buildApiKeySecondaryText(row);
+  const keyLabel = maskIdentity ? (maskedKeyLabel?.(row.apiKeyHash) ?? '******') : row.isUnknown
     ? t('monitoring.api_key_unknown_label')
     : row.apiKeyLabel || row.apiKeyMasked || t('monitoring.api_key_unknown_label');
-  const copyValue = row.apiKeyCopyValue;
+  // 脱敏模式下不暴露可复制的 API Key 值（沿用 origin/main 的隐私门禁）。
+  const copyValue = maskIdentity ? '' : row.apiKeyCopyValue;
 
   return (
     <div className={styles.apiKeyPrimaryCell}>
@@ -257,6 +263,7 @@ export function ApiKeySummaryPanelActions({ rowCount, t }: ApiKeySummaryPanelAct
 }
 
 export function ApiKeySummaryPanel({
+  maskedKeyLabel,
   embedded = false,
   rows,
   columns,
@@ -316,6 +323,7 @@ export function ApiKeySummaryPanel({
                   <tr className={rowClassName}>
                     <td>
                       <ApiKeySummaryPrimary
+                        maskedKeyLabel={maskedKeyLabel}
                         row={row}
                         expanded={isExpanded}
                         onToggle={() => onToggleApiKey(row.id)}

@@ -20,6 +20,177 @@
     grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 
+  .summaryPrimaryGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  // 两个汇总各占上排两列。左侧读主值，右侧明细按数值对齐。
+  .tokenUsage {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: inherit;
+    min-width: 0;
+  }
+
+  .summaryCard.tokenCard {
+    display: grid;
+    container: token-card / inline-size;
+    // 宽屏与上排四列的中线对齐，较窄时优先保证明细的阅读空间。
+    grid-template-columns: clamp(36%, 100% - 270px, 50%) minmax(0, 1fr);
+    align-items: center;
+    gap: 0;
+    font-variant-numeric: tabular-nums;
+    box-shadow: var(--shadow);
+
+    [data-bucket='input'] { --bucket: #6366f1; }
+    [data-bucket='output'] { --bucket: #06b6d4; }
+    [data-bucket='read'] { --bucket: #14b8a6; }
+    [data-bucket='write'] { --bucket: #e6a23c; }
+    [data-bucket='uncached'] { --bucket: #8196c6; }
+    [data-bucket='legacy'] { --bucket: #a78bfa; }
+
+    .summaryLabel,
+    .summaryValueTooltipLabel {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .summaryValueWrap {
+      width: fit-content;
+    }
+
+    .summaryValueTooltip {
+      color: var(--monitor-ink);
+      background: var(--app-surface-strong);
+      border-color: var(--monitor-line-strong);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.4;
+      max-width: min(260px, calc(100vw - 48px));
+
+      &::after { border-color: var(--monitor-line-strong); }
+    }
+
+    .summaryValueTooltipLabel,
+    .summaryValueTooltipValue { color: inherit; }
+  }
+
+  .tokenHeadline {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding-inline-end: clamp(14px, 4cqw, 32px);
+  }
+
+  .tokenBar {
+    display: flex;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--monitor-line);
+
+    > span { background: var(--bucket); }
+  }
+
+  .tokenBreakdown {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px clamp(10px, 3cqw, 20px);
+    min-width: 0;
+    margin: 0;
+    padding-inline: clamp(14px, 4cqw, 32px) 4px;
+    border-inline-start: 1px solid var(--monitor-line);
+    color: var(--monitor-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.5;
+
+    > div {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      align-items: center;
+    }
+
+    dt {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0 5px;
+      padding-inline-start: 15px;
+      position: relative;
+      overflow-wrap: anywhere;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset-inline-start: 0;
+        top: calc(50% - 4px);
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--bucket);
+      }
+    }
+
+    [data-bucket='reasoning'] dt::before {
+      width: 7px;
+      height: 6px;
+      border-inline-start: 1px solid var(--monitor-muted);
+      border-bottom: 1px solid var(--monitor-muted);
+      border-radius: 0;
+      background: none;
+    }
+
+    dd { margin: 0; justify-self: end; }
+    .tokenShare { font-size: 11px; }
+    .tokenShortLabel { display: none; }
+    .summaryValueWrap .summaryValue { font-size: 14px; font-weight: 600; }
+
+    .summaryValueTooltip {
+      left: auto;
+      right: 0;
+      &::after { left: auto; right: 16px; }
+    }
+  }
+
+  @container token-card (max-width: 530px) {
+    .tokenBreakdown .tokenFullLabel { display: none; }
+    .tokenBreakdown .tokenShortLabel { display: inline; }
+  }
+
+  @container monitoring-page (max-width: 740px) {
+    .tokenUsage {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @container monitoring-page (max-width: 365px) {
+    .summaryCard.tokenCard {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .tokenHeadline {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding-inline: 0;
+      align-items: center;
+    }
+
+    .tokenHeadline .summaryValueTooltip {
+      left: auto;
+      right: 0;
+      &::after { left: auto; right: 16px; }
+    }
+
+    .tokenBar { grid-column: 1 / -1; }
+    .tokenBreakdown { padding-inline: 0; border: none; }
+    .tokenBreakdown .tokenFullLabel { display: inline; }
+    .tokenBreakdown .tokenShortLabel { display: none; }
+  }
+
   .summaryHero {
     grid-template-columns: repeat(4, minmax(0, 1fr));
 
@@ -229,6 +400,20 @@
 
   .summaryCardSecondary .summaryValue {
     font-size: 24px;
+  }
+
+  // 八列布局下，较长的本地化标题可在图标旁换行。
+  .summaryCardSecondary .summaryLabel {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  // 最后一张缓存卡靠右，精确用量浮层向左展开，避免超出窗口。
+  .summaryCardSecondary:last-child .summaryValueTooltip {
+    left: auto;
+    right: 0;
+    &::after { left: auto; right: 16px; }
   }
 
   .summaryMeta {

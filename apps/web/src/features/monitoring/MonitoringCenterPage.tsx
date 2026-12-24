@@ -1,3 +1,4 @@
+import type { TitleUpdate } from '@/services/api/usageService';
 import {
   useCallback,
   useDeferredValue,
@@ -75,13 +76,14 @@ import {
   MonitoringStatusHeader,
   MonitoringStatusSummary,
 } from '@/features/monitoring/components/MonitoringStatusHeader';
+import { MonitoringOverviewStatus } from './components/MonitoringOverviewStatus';
 import { MonitoringSummarySection } from '@/features/monitoring/components/MonitoringSummarySection';
 import type { MonitoringTab } from '@/features/monitoring/components/MonitoringTabsBar';
 import {
   RealtimeEventsPanel,
   RealtimeEventsPanelActions,
 } from '@/features/monitoring/components/RealtimeEventsPanel';
-import { type AccountQuotaState } from '@/features/monitoring/components/accountOverviewPresentation';
+import type { AccountQuotaState } from '@/features/monitoring/components/accountOverviewPresentation';
 import {
   ANTIGRAVITY_CONFIG,
   CLAUDE_CONFIG,
@@ -113,7 +115,7 @@ import {
   buildPrimarySummaryCards,
   buildProviderOptionsFromValues,
   buildRealtimeLogRows,
-  buildSecondarySummaryCards,
+  buildTokenSummary,
   buildStatusOptions,
   deriveMonitoringKpiLoadingState,
   formatAccountOverviewScopeText,
@@ -149,7 +151,7 @@ import {
 } from '@/features/monitoring/hooks/useUsageData';
 import { useUsageCatchUpStatus } from '@/features/monitoring/hooks/useUsageCatchUpStatus';
 import { presentUsageCatchUpStatus } from '@/features/monitoring/model/usageCatchUpPresentation';
-import { getUsageServiceErrorCode } from '@/services/api/usageService';
+import { getUsageServiceErrorCode, monitoringAnalyticsApi } from '@/services/api/usageService';
 import {
   normalizeLowCacheHitRateThreshold,
   readMonitoringCenterUiState,
@@ -213,6 +215,8 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
   const label = t(shortKey, { defaultValue: fallback });
   return label === shortKey ? fallback : label;
 };
+
+const looksLikeSecret = (value: string) => /^sk-[\w-]{12,}$/i.test(value.trim());
 
 export function MonitoringCenterPage() {
   const { t, i18n } = useTranslation();
@@ -506,9 +510,15 @@ export function MonitoringCenterPage() {
     cancelUsageImport,
   } = useUsageData({ loadUsageEvents: false });
 
+  const [selectedSession, setSelectedSession] = useState<{ id: string; title: string } | null>(null);
+  const selectConversation = useCallback((id: string, title: string) => {
+    setRealtimePage(1);
+    setSelectedSession({ id, title });
+  }, []);
   const monitoringScopeFilters = useMemo(
     () => ({
       ...preciseDrilldown,
+      sessionId: selectedSession?.id,
       account: selectedAccount,
       provider: selectedProvider,
       authFile: drilldownAuthFile || undefined,
@@ -528,6 +538,7 @@ export function MonitoringCenterPage() {
     }),
     [
       preciseDrilldown,
+      selectedSession,
       drilldownAuthFile,
       drilldownAuthIndex,
       drilldownCacheStatus,
@@ -548,6 +559,8 @@ export function MonitoringCenterPage() {
 
   const {
     loading: monitoringLoading,
+    // 真实 hook 恒返回 overview；默认值仅用于兼容未提供该字段的旧测试 mock。
+    overview = { loading: false, hasData: false, error: '', cancel: () => {}, retry: () => {} },
     error: monitoringError,
     authFiles,
     summary: monitoringSummary,
@@ -567,6 +580,7 @@ export function MonitoringCenterPage() {
     overviewDataStale: monitoringOverviewDataStale,
     hasPresentationSnapshot: hasMonitoringPresentationSnapshot,
     refreshMeta,
+    refreshTitles,
     loadMoreEvents,
   } = useMonitoringData({
     config,
@@ -575,11 +589,24 @@ export function MonitoringCenterPage() {
     apiKeyAliases,
     timeRange,
     customTimeRange,
-    searchQuery: deferredSearch,
+    searchQuery: looksLikeSecret(deferredSearch) ? '' : deferredSearch,
     searchApiKeyHash: deferredSearchApiKeyHash,
     scopeFilters: monitoringScopeFilters,
     activeDataTab,
   });
+
+  const saveTitles = useCallback(async (payload: TitleUpdate) => {
+    const base = requestMonitoringAvailability.serviceBase;
+    if (!base) throw Error('Unavailable');
+    const updated = await monitoringAnalyticsApi.updateTitles(base, managementKey, payload);
+    if (updated) {
+      refreshTitles();
+      const item = payload.items.find((entry) => entry.session_id === selectedSession?.id);
+      if (item) setSelectedSession((last) => last?.id === item.session_id
+        ? { ...last, title: item.title || t('monitoring.conversation') } : last);
+    }
+    return updated;
+  }, [managementKey, refreshTitles, requestMonitoringAvailability.serviceBase, selectedSession?.id, t]);
 
   const loadHeaderSnapshots = useHeaderSnapshotsLoader({
     serviceBase: requestMonitoringAvailability.serviceBase,
@@ -618,7 +645,7 @@ export function MonitoringCenterPage() {
       const [, metaPayload] = await Promise.all([
         loadApiKeyAliases(),
         refreshMeta(false, { forceOverview: options?.forceOverview ?? true }),
-        loadHeaderSnapshots(),
+        loadHeaderSnapshots().catch(() => {}),
       ]);
       if (!metaPayload?.authFilesLoaded) return;
       const hasUncoveredRevision = Object.entries(
@@ -805,11 +832,6 @@ export function MonitoringCenterPage() {
       : null
   );
 
-  useEffect(() => {
-    if (!isCurrentLayer || !requestMonitoringAvailability.serviceBase) return;
-    void loadHeaderSnapshots();
-  }, [isCurrentLayer, loadHeaderSnapshots, requestMonitoringAvailability.serviceBase]);
-
   const monitoringUnavailable =
     !requestMonitoringAvailability.checking &&
     !requestMonitoringAvailability.available &&
@@ -828,9 +850,9 @@ export function MonitoringCenterPage() {
   // 快照"（骨架占位）。去闪烁关键：kpiUpdating 用 overviewDataStale(切窗才 true、同窗后台
   // 刷新恒 false)而非 monitoringLoading，使同窗每次后台刷新不再变灰转圈，数值静默原地更新。
   const { kpiUpdating, kpiFirstLoad } = deriveMonitoringKpiLoadingState({
-    monitoringLoading,
+    monitoringLoading: overview.loading,
     overviewDataStale: monitoringOverviewDataStale,
-    hasPresentationSnapshot: hasMonitoringPresentationSnapshot,
+    hasPresentationSnapshot: overview.hasData,
   });
   const combinedError = monitoringUnavailable
     ? monitoringError
@@ -882,7 +904,7 @@ export function MonitoringCenterPage() {
       timeRange,
       customStartInput,
       customEndInput,
-      searchInput,
+      searchInput: maskAccountEmails || looksLikeSecret(searchInput) ? '' : searchInput,
       autoRefreshMs,
       selectedAccount,
       selectedProvider,
@@ -904,6 +926,7 @@ export function MonitoringCenterPage() {
     realtimeLowCacheHitRateThreshold,
     realtimePageSize,
     searchInput,
+    maskAccountEmails,
     selectedAccount,
     selectedApiKeyHash,
     selectedChannel,
@@ -940,9 +963,37 @@ export function MonitoringCenterPage() {
     [monitoringFilterOptions.channels, selectedChannel, t]
   );
 
+  // 页面内按首次出现分配编号。已分配的号码不会因刷新、排序或筛选而重新使用。
+  const [knownKeys, setKnownKeys] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const maskedKeys = useMemo(() => {
+    const missing = new Set<string>();
+    const remember = (hash: string) => {
+      if (hash && hash !== 'all' && !knownKeys.has(hash)) missing.add(hash);
+    };
+    monitoringFilterOptions.apiKeyRows.forEach((row) => remember(row.apiKeyHash));
+    monitoringApiKeyRows.forEach((row) => remember(row.apiKeyHash));
+    filteredRows.forEach((row) => remember(row.apiKeyHash));
+    remember(selectedApiKeyHash);
+    if (!missing.size) return knownKeys;
+    const next = new Map(knownKeys);
+    Array.from(missing).sort().forEach((hash) => next.set(hash, next.size + 1));
+    return next;
+  }, [knownKeys, monitoringFilterOptions.apiKeyRows, monitoringApiKeyRows, filteredRows, selectedApiKeyHash]);
+  useEffect(() => {
+    if (knownKeys !== maskedKeys) setKnownKeys(maskedKeys);
+  }, [knownKeys, maskedKeys]);
+  const maskedKeyLabel = useCallback((hash: string) => {
+    const number = maskedKeys.get(hash);
+    return number ? `${t('monitoring.realtime_api_key_label')} ${number}: ******` : '******';
+  }, [maskedKeys, t]);
+
   const apiKeyOptions = useMemo(
-    () => buildApiKeyOptionsFromRows(monitoringFilterOptions.apiKeyRows, selectedApiKeyHash, t),
-    [monitoringFilterOptions.apiKeyRows, selectedApiKeyHash, t]
+    () => buildApiKeyOptionsFromRows(monitoringFilterOptions.apiKeyRows, selectedApiKeyHash, t).map(
+      (option) => accountDisplayMode === 'masked' && option.value !== 'all'
+        ? { ...option, label: maskedKeyLabel(option.value) }
+        : option
+    ),
+    [accountDisplayMode, maskedKeyLabel, monitoringFilterOptions.apiKeyRows, selectedApiKeyHash, t]
   );
 
   const statusOptions = useMemo(() => buildStatusOptions(t), [t]);
@@ -985,9 +1036,12 @@ export function MonitoringCenterPage() {
     [accountStatusBounds, i18n.language, t, timeZone]
   );
   const monitoringSummaryScopeText = useMemo(
-    () => formatMonitoringSummaryScopeText(timeRange, t, customRangeDescriptor, i18n.language),
+    () => formatMonitoringSummaryScopeText(
+      timeRange, t, customRangeDescriptor ?? (customTimeRange ? { mode: 'range', ...customTimeRange } : null),
+      i18n.language
+    ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [customRangeDescriptor, i18n.language, t, timeRange, timeZone]
+    [customRangeDescriptor, customTimeRange, i18n.language, t, timeRange, timeZone]
   );
   const scopedSummary = monitoringSummary;
   const accountRows = monitoringAccountRows;
@@ -1166,14 +1220,7 @@ export function MonitoringCenterPage() {
   ]);
 
   const hasSearchFilter = Boolean(deferredSearch.trim());
-  const hasScopeFilter =
-    selectedAccount !== 'all' ||
-    selectedProvider !== 'all' ||
-    selectedModel !== 'all' ||
-    selectedChannel !== 'all' ||
-    selectedApiKeyHash !== 'all' ||
-    selectedHeaderTraceId !== 'all' ||
-    selectedStatus !== 'all' ||
+  const hasDrilldown = selectedHeaderTraceId !== 'all' ||
     Boolean(
       preciseDrilldown.authIndex ||
       preciseDrilldown.requestId ||
@@ -1185,6 +1232,16 @@ export function MonitoringCenterPage() {
     Boolean(drilldownRequestType) ||
     Boolean(drilldownMinLatencyMs) ||
     Boolean(drilldownCacheStatus);
+  const hasScopeFilter =
+    Boolean(selectedSession) ||
+    selectedAccount !== 'all' ||
+    selectedProvider !== 'all' ||
+    selectedModel !== 'all' ||
+    selectedChannel !== 'all' ||
+    selectedApiKeyHash !== 'all' ||
+    selectedStatus !== 'all' ||
+    realtimeLowCacheHitRateOnly ||
+    hasDrilldown;
   const hasActiveDataFilter = hasSearchFilter || hasScopeFilter;
   const failedGroupCount = groupedRealtimeRows.filter((row) => row.failureCalls > 0).length;
   const failedOnlyActive = selectedStatus === 'failed';
@@ -1231,8 +1288,8 @@ export function MonitoringCenterPage() {
     [accountCount, failedGroupCount, hasPrices, i18n.language, scopedSummary, t]
   );
 
-  const secondarySummaryCards = useMemo(
-    () => buildSecondarySummaryCards(scopedSummary, i18n.language, t),
+  const tokenSummary = useMemo(
+    () => buildTokenSummary(scopedSummary, i18n.language, t),
     [i18n.language, scopedSummary, t]
   );
 
@@ -1298,6 +1355,9 @@ export function MonitoringCenterPage() {
   }, []);
 
   const clearFilters = useCallback(() => {
+    setSelectedSession(null);
+    setRealtimeLowCacheHitRateOnly(false);
+    setRealtimePage(1);
     focusSnapshotRef.current = null;
     setFocusedAccountId(null);
     setSearchInput('');
@@ -1363,10 +1423,12 @@ export function MonitoringCenterPage() {
   }, []);
 
   const toggleRealtimeLowCacheHitRateOnly = useCallback(() => {
+    setRealtimePage(1);
     setRealtimeLowCacheHitRateOnly((previous) => !previous);
   }, []);
 
   const changeRealtimeLowCacheHitRateThreshold = useCallback((threshold: number) => {
+    setRealtimePage(1);
     setRealtimeLowCacheHitRateThreshold(normalizeLowCacheHitRateThreshold(threshold));
   }, []);
 
@@ -1839,6 +1901,7 @@ export function MonitoringCenterPage() {
         lowCacheHitRateThreshold={realtimeLowCacheHitRateThreshold}
         accountDisplayMode={accountDisplayMode}
         exportRows={realtimeLogRows}
+        onSaveTitles={saveTitles}
         hasPrices={hasPrices}
         t={t}
         onToggleFailedOnly={toggleFailedOnly}
@@ -1863,6 +1926,7 @@ export function MonitoringCenterPage() {
     realtimeLowCacheHitRateOnly,
     realtimeLowCacheHitRateThreshold,
     refreshAll,
+    saveTitles,
     scopedFailureCount,
     searchInput,
     setAccountDisplayMode,
@@ -2271,6 +2335,8 @@ export function MonitoringCenterPage() {
         showLoadingOverlay={
           overallLoading &&
           !hasMonitoringDisplayData &&
+          !overview.progress &&
+          filteredRows.length === 0 &&
           (!monitoringScopeTransitioning || !hasMonitoringPresentationSnapshot)
         }
         monitoringUnavailable={monitoringUnavailable}
@@ -2324,6 +2390,16 @@ export function MonitoringCenterPage() {
       />
 
       <MonitoringFiltersPanel
+        masked={maskAccountEmails}
+        hasDrilldown={hasDrilldown}
+        conversation={selectedSession ? {
+          title: filteredRows.find((row) => row.sessionId === selectedSession.id)?.conversationTitle ||
+            selectedSession.title,
+          onClear: () => {
+            setSelectedSession(null);
+            setRealtimePage(1);
+          },
+        } : undefined}
         timeRange={timeRange}
         presets={monitoringTimeRangePresets}
         customRange={customTimeRange}
@@ -2362,13 +2438,17 @@ export function MonitoringCenterPage() {
 
       <UsageCoverageWarning coverage={monitoringCoverage} t={t} />
 
-      <MonitoringSummarySection
-        primaryCards={primarySummaryCards}
-        secondaryCards={secondarySummaryCards}
-        scopeText={monitoringSummaryScopeText}
-        updating={kpiUpdating}
-        firstLoad={kpiFirstLoad}
-      />
+      <MonitoringOverviewStatus overview={overview} stale={monitoringOverviewDataStale} />
+      {(overview.hasData || (!overview.error && !overview.cancelled)) && (
+        <MonitoringSummarySection
+          detailsLabel={t('monitoring.summary_details')}
+          primaryCards={primarySummaryCards}
+          tokenSummary={tokenSummary}
+          scopeText={monitoringOverviewDataStale ? t('monitoring.overview_previous') : monitoringSummaryScopeText}
+          updating={kpiUpdating && !overview.progress}
+          firstLoad={kpiFirstLoad}
+        />
+      )}
 
       <MonitoringDataPanel
         tabs={dataTabs}
@@ -2421,6 +2501,7 @@ export function MonitoringCenterPage() {
           if (tab === 'apiKeys') {
             return (
               <ApiKeySummaryPanel
+                maskedKeyLabel={maskedKeyLabel}
                 embedded
                 rows={apiKeyRows}
                 columns={apiKeyOverviewColumns}
@@ -2441,6 +2522,9 @@ export function MonitoringCenterPage() {
 
           return (
             <RealtimeEventsPanel
+              onSelectConversation={selectConversation}
+              onSaveTitles={saveTitles}
+              maskedKeyLabel={maskedKeyLabel}
               embedded
               rows={realtimeLogRows}
               pagination={realtimePagination}

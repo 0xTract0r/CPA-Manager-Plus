@@ -1,11 +1,13 @@
+import { useId, useState } from 'react';
 import type { TFunction } from 'i18next';
-import { Input } from '@/components/ui/Input';
+import { MonitoringSearchInput } from './MonitoringShared';
 import { Select, type SelectOption } from '@/components/ui/Select';
 import {
+  IconChevronDown,
   IconRefreshCw,
-  IconSearch,
   IconSlidersHorizontal,
   IconTimer,
+  IconX,
 } from '@/components/ui/icons';
 import { MonitoringPanel } from '@/features/monitoring/components/MonitoringPanel';
 import {
@@ -20,6 +22,9 @@ import type { MonitoringCustomTimeRange } from '@/features/monitoring/model/type
 import styles from '../MonitoringCenterPage.module.scss';
 
 type MonitoringFiltersPanelProps = {
+  masked?: boolean;
+  hasDrilldown?: boolean;
+  conversation?: { title: string; onClear: () => void };
   timeRange: UsageTimeRangeValue;
   // 单组一行时间范围档位（24h/today/yesterday/7d/30d/all/custom），已在上层本地化好标签。
   presets: ReadonlyArray<UsageTimeRangePreset>;
@@ -79,6 +84,9 @@ const shortLabel = (t: TFunction, shortKey: string, fallbackKey: string) => {
 };
 
 export function MonitoringFiltersPanel({
+  masked = false,
+  hasDrilldown = false,
+  conversation,
   timeRange,
   presets,
   customRange,
@@ -125,6 +133,22 @@ export function MonitoringFiltersPanel({
     'monitoring.clear_filters'
   );
 
+  const [expanded, setExpanded] = useState(false);
+  const filtersId = useId();
+  const active = [
+    [selectedAccount, accountOptions],
+    [selectedProvider, providerOptions],
+    [selectedModel, modelOptions],
+    [selectedChannel, channelOptions],
+    [selectedApiKeyHash, apiKeyOptions],
+    [selectedStatus, statusOptions],
+  ] as const;
+  const activeLabels = active.flatMap(([value, options]) =>
+    value && value !== 'all' ? [options.find((o) => o.value === value)?.label ?? '…'] : []
+  );
+  if (hasDrilldown) activeLabels.push(t('monitoring.drilldown_active'));
+  const scopeTitle = masked ? '******' : conversation?.title;
+
   return (
     <MonitoringPanel className={styles.toolbarPanel}>
       <div className={styles.controlBar}>
@@ -141,18 +165,45 @@ export function MonitoringFiltersPanel({
         </div>
 
         <div className={styles.controlBarSecondaryRow}>
-          <div className={styles.filterSearchInputWrap}>
-            <Input
+          <div
+            className={styles.filterSearchInputWrap}
+            data-scoped={conversation ? 'true' : undefined}
+          >
+            {conversation && (
+              <button
+                type="button"
+                className={styles.conversationScope}
+                aria-label={t('monitoring.name_remove')}
+                title={masked ? undefined : scopeTitle}
+                onClick={conversation.onClear}
+              >
+                <span>{t('monitoring.conversation')} · {scopeTitle}</span>
+                <IconX size={13} aria-hidden="true" />
+              </button>
+            )}
+            <MonitoringSearchInput
+              masked={masked}
               value={searchInput}
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder={t('monitoring.search_placeholder')}
+              onChange={onSearchChange}
+              placeholder={conversation ? t('monitoring.name_continue') : t('monitoring.search_placeholder')}
               className={styles.filterSearchInput}
-              rightElement={<IconSearch size={16} />}
-              aria-label={t('monitoring.search_placeholder')}
             />
           </div>
 
           <div className={styles.refreshControls}>
+            <button
+              type="button"
+              className={styles.filterToggleChip}
+              aria-expanded={expanded}
+              aria-controls={filtersId}
+              data-testid="monitoring-filters-toggle"
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <IconSlidersHorizontal size={15} />
+              {t('monitoring.more_filters')}
+              {activeLabels.length > 0 && <b>{activeLabels.length}</b>}
+              <IconChevronDown size={14} />
+            </button>
             <div className={styles.autoRefreshField}>
               <span className={styles.autoRefreshLabel} title={t('monitoring.auto_refresh')}>
                 <IconTimer size={16} />
@@ -174,6 +225,7 @@ export function MonitoringFiltersPanel({
 
             <button
               type="button"
+              aria-label={t('usage_stats.refresh')}
               className={styles.refreshButton}
               onClick={() => void onRefreshAll()}
               disabled={overallLoading}
@@ -192,14 +244,16 @@ export function MonitoringFiltersPanel({
               title={t('monitoring.clear_filters')}
               aria-label={t('monitoring.clear_filters')}
             >
-              <IconSlidersHorizontal size={16} />
               <span>{clearFiltersLabel}</span>
             </button>
           </div>
         </div>
       </div>
 
-      <div className={styles.filterBar}>
+      {!expanded && activeLabels.length > 0 && (
+        <div className={styles.activeFilterLabels}>{activeLabels.join(' · ')}</div>
+      )}
+      <div className={styles.filterBar} id={filtersId} hidden={!expanded}>
         <div className={styles.filterGrid}>
           <div className={styles.filterAccountStack}>
             <Select

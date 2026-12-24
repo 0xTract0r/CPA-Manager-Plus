@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { authFilesApi } from '@/services/api/authFiles';
 import { apiClient } from '@/services/api/client';
 import type { Config } from '@/types/config';
@@ -43,12 +44,26 @@ export const loadMonitoringMetaPayload = async (
       .filter(Boolean) as MonitoringChannelMeta[];
   }
 
-  const error = [authResult, channelResult]
-    .filter((result) => result.status === 'rejected')
-    .map((result) => (result.status === 'rejected' ? result.reason : null))
-    .filter(Boolean)
-    .map((err) => (err instanceof Error ? err.message : String(err)))
-    .join('；');
+  const message = (result: PromiseSettledResult<unknown>, label: string) => {
+    if (result.status === 'fulfilled') return '';
+    const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    const detail = /timeout of \d+ms exceeded/i.test(reason)
+      ? i18n.t('monitoring.codex_inspection_timeout')
+      : reason;
+    return `${label} · ${detail}`;
+  };
+  const error = [
+    message(authResult, i18n.t('monitoring.data_tab_accounts')),
+    message(channelResult, i18n.t('monitoring.channel_table_title')),
+  ].filter(Boolean).join('；');
 
-  return { authFiles, authFilesLoaded, channels, channelsLoaded, error };
+  return {
+    authFiles,
+    authFilesLoaded,
+    channels,
+    channelsLoaded,
+    error,
+    authFailed: authResult.status === 'rejected',
+    channelsFailed: channelResult.status === 'rejected',
+  };
 };

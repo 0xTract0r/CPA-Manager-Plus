@@ -223,6 +223,15 @@ func (s *Service) proxyToSavedSetup(w http.ResponseWriter, r *http.Request, writ
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	privateSettings := r.URL.Path == "/v0/management/config/cc-bridge" || r.URL.Path == "/v0/management/config/private-routes"
+	if privateSettings && (r.URL.RawQuery != "" || (r.Method != http.MethodGet && r.Method != http.MethodPatch)) {
+		writeError(w, http.StatusBadRequest, errors.New("invalid private settings request"))
+		return
+	}
+	if privateSettings && target.Scheme != "https" && target.Hostname() != "127.0.0.1" && target.Hostname() != "localhost" && target.Hostname() != "::1" {
+		writeError(w, http.StatusBadGateway, errors.New("private settings require a secure CPA connection"))
+		return
+	}
 	if rewritePluginOrigin {
 		if err := rewritePluginManagementOriginBody(r, target); err != nil {
 			writeError(w, http.StatusBadRequest, err)
@@ -275,6 +284,9 @@ func (s *Service) proxyToSavedSetup(w http.ResponseWriter, r *http.Request, writ
 		req.URL.Scheme = target.Scheme
 		req.URL.Host = target.Host
 		req.Host = target.Host
+		if privateSettings {
+			req.Header = http.Header{"Content-Type": []string{r.Header.Get("Content-Type")}}
+		}
 		if useSavedManagementKey {
 			req.Header.Set("Authorization", "Bearer "+setup.ManagementKey)
 		}

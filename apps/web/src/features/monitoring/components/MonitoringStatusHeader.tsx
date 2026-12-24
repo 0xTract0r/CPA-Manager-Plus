@@ -80,7 +80,7 @@ export function MonitoringStatusSummary({
         >
           {`${recentFailuresLabel}: ${scopedFailureCount}`}
         </span>
-        <span title={t('monitoring.total_calls')}>
+        <span className={styles.statusCallCount} title={t('monitoring.total_calls')}>
           {`${totalCallsLabel}: ${formatCompactNumber(totalCalls)}`}
         </span>
         {usageCatchUpStatus ? (
