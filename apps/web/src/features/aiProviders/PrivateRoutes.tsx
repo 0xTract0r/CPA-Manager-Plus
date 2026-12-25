@@ -125,6 +125,9 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
   const locked = disabled || busy || readOnly || error === 'stale';
   const routes = info?.routes ?? [];
   const extended = Array.isArray(info?.vision_sources);
+  const offlineSources = new Set(
+    info?.vision_sources?.filter((entry) => entry.egress_missing).map((entry) => entry.id)
+  );
   const query = search.trim().toLowerCase();
   const matches = routes.filter((item) =>
     [item.alias, item.display_name, item.provider_name, item.base_url, item.upstream_model].some(
@@ -257,6 +260,9 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                           ].join(' · ')
                         : item.vision_model}
                   </span>
+                  {offlineSources.has(item.vision_source ?? '') && (
+                    <span className={styles.note}>{text('vision_proxy')}</span>
+                  )}
                   {item.backup_route_id && (
                     <span className={styles.note}>
                       {text(item.use_backup ? 'using_backup' : 'backup')} ·{' '}
@@ -275,7 +281,9 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                     <ToggleSwitch
                       ariaLabel={text('enabled') + ' ' + item.alias}
                       label={item.disabled ? text('off') : text('on')}
-                      disabled={locked}
+                      disabled={
+                        locked || (item.disabled && offlineSources.has(item.vision_source ?? ''))
+                      }
                       checked={!item.disabled}
                       onChange={(enabled) =>
                         void save({

@@ -133,7 +133,8 @@ export function PrivateRouteEditor({
   );
   const backup = candidates.find((r) => r.id === fields.backup_route_id);
   const valid =
-    ((!unavailable && !missingEgress) || keepModel || (missingEgress && fields.disabled)) &&
+    (!unavailable || keepModel) &&
+    (!missingEgress || fields.disabled || (keepModel && !initial.disabled)) &&
     visionValid &&
     (!fields.backup_route_id || !!backup) &&
     !aliasConflict &&
@@ -238,7 +239,7 @@ export function PrivateRouteEditor({
             ariaLabel={text('enabled')}
             label={fields.disabled ? text('off') : text('on')}
             checked={!fields.disabled}
-            disabled={disabled}
+            disabled={disabled || (fields.disabled && missingEgress)}
             onChange={(enabled) => setFields({ ...fields, disabled: !enabled })}
           />
         </div>
