@@ -4,7 +4,38 @@ import { apiClient } from '@/services/api/client';
 export const compactionModes = ['standard', 'structured', 'structured_recent'] as const;
 export type CompactionMode = (typeof compactionModes)[number];
 export const visionModes = ['auto', 'quick', 'detail'] as const;
-export type VisionSource = { id: string; label: string; models: string[] };
+export type VisionSource = {
+  id: string;
+  label: string;
+  models: string[];
+  manual_model?: boolean;
+  unverified_models?: string[];
+  egress_missing?: boolean;
+};
+
+const visionErrors = new Set([
+  'vision_destination',
+  'vision_dns',
+  'vision_connection',
+  'vision_timeout',
+  'vision_auth',
+  'vision_not_found',
+  'vision_rate_limit',
+  'vision_upstream',
+  'vision_rejected',
+  'vision_response',
+  'vision_proxy',
+  'vision_channel_unavailable',
+]);
+
+export function visionTestError(error: unknown): string {
+  const e = error as { status?: number; code?: string; data?: { error?: unknown } } | undefined;
+  if (e?.status === 409) return 'stale';
+  if (e?.status === 400) return 'vision_invalid';
+  if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') return 'vision_timeout';
+  const reason = e?.data?.error;
+  return typeof reason === 'string' && visionErrors.has(reason) ? reason : 'vision_failed';
+}
 export type VisionResult = { model: string; elapsed_ms: number; text: string };
 export type RouteTiming = {
   route_id: string;

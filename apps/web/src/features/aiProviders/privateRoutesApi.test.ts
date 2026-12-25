@@ -9,11 +9,23 @@ import {
   savePrivateRoute,
   testVision,
   visionChoices,
+  visionTestError,
 } from './privateRoutesApi';
 
 vi.mock('@/services/api/client', () => ({ apiClient: { get: vi.fn(), patch: vi.fn() } }));
 
 describe('private routes', () => {
+  it('uses only safe sample failure codes, including old gateway responses', () => {
+    expect(visionTestError({ status: 400 })).toBe('vision_invalid');
+    expect(visionTestError({ status: 409 })).toBe('stale');
+    expect(visionTestError({ code: 'ECONNABORTED' })).toBe('vision_timeout');
+    for (const error of ['vision_auth', 'vision_response', 'vision_destination', 'vision_proxy']) {
+      expect(visionTestError({ status: 502, data: { error } })).toBe(error);
+    }
+    for (const error of ['vision_unavailable', 'api-key-private', 'not supported']) {
+      expect(visionTestError({ status: 502, data: { error } })).toBe('vision_failed');
+    }
+  });
   it('uses the advertised vision list and only falls back for legacy responses', () => {
     expect(visionChoices()).toEqual(['gpt-6.2-sol', 'gpt-6.1-sol']);
     expect(visionChoices([])).toEqual([]);
