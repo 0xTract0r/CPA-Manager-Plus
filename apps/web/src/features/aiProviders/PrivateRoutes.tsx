@@ -266,7 +266,13 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                   </span>
                   {offlineSources.has(item.vision_source ?? '') && (
                     <span className={styles.note}>
-                      {text(lacksEgress(item) ? 'vision_proxy' : 'vision_direct_active')}
+                      {text(
+                        offlineSources.get(item.vision_source ?? '')?.direct_available
+                          ? item.vision_direct
+                            ? 'vision_direct_active'
+                            : 'vision_choose_egress'
+                          : 'vision_proxy'
+                      )}
                     </span>
                   )}
                   {item.backup_route_id && (
