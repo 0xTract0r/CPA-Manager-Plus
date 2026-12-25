@@ -11,6 +11,7 @@ export type VisionSource = {
   manual_model?: boolean;
   unverified_models?: string[];
   egress_missing?: boolean;
+  direct_available?: boolean;
 };
 
 const visionErrors = new Set([
@@ -66,6 +67,7 @@ export type RouteSettings = {
   upstream_model: string;
   vision_model: string;
   vision_source?: string;
+  vision_direct?: boolean;
   vision_base_url?: string;
   vision_mode?: (typeof visionModes)[number];
   backup_route_id?: string;
@@ -109,6 +111,9 @@ export function routeSettings(
     ...(extended
       ? {
           vision_source: route?.vision_source || 'codex',
+          ...(!clone && route?.vision_source?.startsWith('channel:') && route.vision_direct
+            ? { vision_direct: true }
+            : {}),
           vision_base_url: route?.vision_base_url ?? '',
           vision_mode: route?.vision_mode ?? 'auto',
           backup_route_id: clone ? '' : (route?.backup_route_id ?? ''),
@@ -245,14 +250,20 @@ export async function testVision(info: RouteCatalog, id: string, fields: RouteSe
   if (!info.configured || info.legacyOnly || !Array.isArray(info.vision_sources)) {
     throw new Error('Vision tests are unavailable');
   }
-  const { vision_source, vision_model, vision_mode, vision_base_url } = fields;
+  const { vision_source, vision_model, vision_mode, vision_base_url, vision_direct } = fields;
   const result = await apiClient.patch<VisionResult>(
     endpoint,
     {
       revision: info.revision,
       action: 'test_vision',
       id,
-      settings: { vision_source, vision_model, vision_mode, vision_base_url },
+      settings: {
+        vision_source,
+        vision_model,
+        vision_mode,
+        vision_base_url,
+        ...(vision_source?.startsWith('channel:') && vision_direct ? { vision_direct: true } : {}),
+      },
       ...visionEnvelope(info, 'test_vision', id, fields, key),
     },
     { timeout: 60000 }

@@ -70,7 +70,11 @@ export function PrivateRouteEditor({
     fields.vision_source === 'custom-openai' || fields.vision_source?.startsWith('channel:');
   const manualModel = !!source?.manual_model && source.id.startsWith('channel:');
   const unverified = manualModel || source?.unverified_models?.includes(fields.vision_model);
-  const missingEgress = visionOn && source?.egress_missing === true;
+  const directOption =
+    visionOn && source?.id.startsWith('channel:') && source.direct_available === true;
+  const missingEgress =
+    visionOn && source?.egress_missing === true && !(directOption && fields.vision_direct);
+  const savedDirect = !!initial.vision_direct && fields.vision_source === initial.vision_source;
   const base = normalizeBase(fields.base_url);
   const newTarget = !!id && base !== normalizeBase(initial.base_url);
   const keyRequired = !id || newTarget;
@@ -170,6 +174,8 @@ export function PrivateRouteEditor({
         vision_source: selected?.id ?? 'codex',
         vision_model: selected ? (selected.models?.[0] ?? '') : 'off',
         vision_base_url: '',
+        vision_direct:
+          selected?.id === initial.vision_source && initial.vision_direct ? false : undefined,
         vision_mode: selected ? fields.vision_mode : 'auto',
       },
       ''
@@ -433,11 +439,24 @@ export function PrivateRouteEditor({
               )
             )}
           </div>
-          {missingEgress && (
+          {directOption || (savedDirect && source && !source.egress_missing) ? (
+            <div className={styles.directChoice} data-testid="vision-direct-choice">
+              <SelectionCheckbox
+                ariaLabel={text('vision_direct')}
+                label={text('vision_direct')}
+                checked={fields.vision_direct === true}
+                disabled={disabled}
+                onChange={(checked) =>
+                  updateVision({ vision_direct: checked || (savedDirect ? false : undefined) })
+                }
+              />
+              <div className={styles.note}>{text('vision_direct_hint')}</div>
+            </div>
+          ) : missingEgress ? (
             <div className="error-box" role="alert">
               {text('vision_proxy')}
             </div>
-          )}
+          ) : null}
           {visionOn && !missingEgress && !unavailable && unverified && !result && !testError && (
             <div className={styles.note} role="status">
               {text('vision_unverified')}

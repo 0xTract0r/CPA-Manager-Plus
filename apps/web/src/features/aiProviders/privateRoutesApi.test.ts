@@ -107,6 +107,55 @@ describe('private routes', () => {
     );
   });
 
+  it('scopes direct vision to the selected managed channel and drops it on copies', async () => {
+    const route = {
+      ...routeSettings(),
+      id: 'legacy',
+      vision_source: 'channel:fixture',
+      vision_model: 'test',
+      vision_direct: true,
+    };
+    const info = {
+      configured: true,
+      key_public: 'mock',
+      revision: 'v1',
+      vision_sources: [
+        {
+          id: 'channel:fixture',
+          label: 'fixture',
+          models: [],
+          direct_available: true,
+          egress_missing: true,
+        },
+      ],
+      routes: [route],
+    };
+    const fields = routeSettings(route);
+    expect(fields.vision_direct).toBe(true);
+    expect(routeSettings(route, true).vision_direct).toBeUndefined();
+    expect(routeSettings({ ...route, vision_source: 'claude' }).vision_direct).toBeUndefined();
+    const mock = vi.mocked(apiClient.patch);
+    for (const source of ['channel:fixture', 'codex', 'claude', 'custom-openai']) {
+      mock.mockResolvedValueOnce({ model: 'test', text: 'red, blue', elapsed_ms: 10 });
+      await testVision(info, route.id, { ...fields, vision_source: source });
+      const body = mock.mock.calls[mock.mock.calls.length - 1][1] as {
+        settings: { vision_direct?: boolean };
+      };
+      expect(body.settings.vision_direct).toBe(source === 'channel:fixture' ? true : undefined);
+      expect(body).not.toHaveProperty('vision_key_box');
+    }
+    mock.mockResolvedValueOnce(info);
+    await savePrivateRoute(info, {
+      action: 'update',
+      id: route.id,
+      settings: { ...fields, vision_direct: false },
+    });
+    expect(mock.mock.calls[mock.mock.calls.length - 1][1]).toHaveProperty(
+      'settings.vision_direct',
+      false
+    );
+  });
+
   it('seals the independent vision key for each action and sends no chat fields in probes', async () => {
     const keys = nacl.box.keyPair();
     const info = {

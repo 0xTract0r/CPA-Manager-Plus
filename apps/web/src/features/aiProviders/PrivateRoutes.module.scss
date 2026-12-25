@@ -192,6 +192,15 @@
   }
 }
 
+.directChoice {
+  display: grid;
+  justify-items: start;
+  gap: $spacing-xs;
+  padding: $spacing-sm $spacing-md;
+  background: var(--surface-subtle);
+  border-radius: $radius-sm;
+}
+
 .note {
   color: var(--text-secondary);
   font-size: 13px;
