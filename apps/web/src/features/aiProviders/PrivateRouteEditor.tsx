@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -13,6 +13,7 @@ import {
   testVision,
   visionChoices,
   visionModes,
+  visionTestError,
   isPublicBase,
   normalizeBase,
   type RouteCatalog,
@@ -53,6 +54,10 @@ export function PrivateRouteEditor({
   const [testing, setTesting] = useState(false);
   const [testError, setTestError] = useState('');
   const [result, setResult] = useState<VisionResult>();
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result || testError) feedback.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [result, testError]);
   const disabled = locked || testing || testError === 'stale';
   const sources = info.vision_sources;
   const extended = Array.isArray(sources);
@@ -60,6 +65,12 @@ export function PrivateRouteEditor({
   const visionOn = extended ? !inputOff : fields.vision_model !== 'off';
   const source = sources?.find((entry) => entry.id === fields.vision_source);
   const custom = extended && visionOn && customVision(fields.vision_source);
+  const channels = sources?.filter((item) => item.id.startsWith('channel:')) ?? [];
+  const openAI =
+    fields.vision_source === 'custom-openai' || fields.vision_source?.startsWith('channel:');
+  const manualModel = !!source?.manual_model && source.id.startsWith('channel:');
+  const unverified = manualModel || source?.unverified_models?.includes(fields.vision_model);
+  const missingEgress = visionOn && source?.egress_missing === true;
   const base = normalizeBase(fields.base_url);
   const newTarget = !!id && base !== normalizeBase(initial.base_url);
   const keyRequired = !id || newTarget;
@@ -96,7 +107,8 @@ export function PrivateRouteEditor({
   );
   const choices = extended ? (source?.models ?? []) : visionChoices(info.vision_models);
   const unavailable =
-    visionOn && ((extended && !source) || (!custom && !choices.includes(fields.vision_model)));
+    visionOn &&
+    ((extended && !source) || (!custom && !manualModel && !choices.includes(fields.vision_model)));
   const keepModel =
     !!id &&
     fields.vision_model === initial.vision_model &&
@@ -112,7 +124,9 @@ export function PrivateRouteEditor({
     modelPattern.test(settings.vision_model) &&
     !['off', 'auto'].includes(settings.vision_model.toLowerCase());
   const visionKeyOK = visionKey ? keyPattern.test(visionKey) && key !== visionKey : keepKey;
-  const visionValid = !custom || (visionBaseOK && visionModelOK && visionKeyOK);
+  const visionValid = custom
+    ? visionBaseOK && visionModelOK && visionKeyOK
+    : !manualModel || visionModelOK;
   const referenced = !!id && info.routes.some((r) => r.backup_route_id === id);
   const candidates = info.routes.filter(
     (r) => r.id !== id && !r.disabled && !r.backup_route_id && !r.use_backup
@@ -120,6 +134,7 @@ export function PrivateRouteEditor({
   const backup = candidates.find((r) => r.id === fields.backup_route_id);
   const valid =
     (!unavailable || keepModel) &&
+    (!missingEgress || fields.disabled || (keepModel && !initial.disabled)) &&
     visionValid &&
     (!fields.backup_route_id || !!backup) &&
     !aliasConflict &&
@@ -168,8 +183,7 @@ export function PrivateRouteEditor({
     try {
       setResult(await testVision(info, id, settings, visionKey));
     } catch (e) {
-      const status = (e as { status?: number }).status;
-      setTestError(status === 409 ? 'stale' : status === 400 ? 'vision_invalid' : 'vision_failed');
+      setTestError(visionTestError(e));
     } finally {
       setTesting(false);
     }
@@ -225,7 +239,7 @@ export function PrivateRouteEditor({
             ariaLabel={text('enabled')}
             label={fields.disabled ? text('off') : text('on')}
             checked={!fields.disabled}
-            disabled={disabled}
+            disabled={disabled || (fields.disabled && missingEgress)}
             onChange={(enabled) => setFields({ ...fields, disabled: !enabled })}
           />
         </div>
@@ -345,11 +359,44 @@ export function PrivateRouteEditor({
                 <Select
                   id="vision-source"
                   ariaLabel={text('vision_source')}
-                  value={visionOn ? (fields.vision_source ?? 'codex') : 'off'}
+                  value={
+                    visionOn
+                      ? openAI
+                        ? 'custom-openai'
+                        : (fields.vision_source ?? 'codex')
+                      : 'off'
+                  }
                   placeholder={fields.vision_source}
                   options={[
                     { value: 'off', label: text('vision_off') },
-                    ...sources.map((item) => ({ value: item.id, label: item.label })),
+                    ...sources
+                      .filter((item) => !item.id.startsWith('channel:'))
+                      .map((item) => ({ value: item.id, label: item.label })),
+                  ]}
+                  dropdownClassName={styles.options}
+                  disabled={disabled}
+                  onChange={(value) => {
+                    if (value === 'custom-openai' && visionOn && openAI) return;
+                    selectSource(value === 'custom-openai' ? (channels[0]?.id ?? value) : value);
+                  }}
+                />
+              </div>
+            )}
+            {visionOn && extended && openAI && (channels.length > 0 || !custom) && (
+              <div className={styles.vision}>
+                <label htmlFor="vision-channel">{text('vision_channel')}</label>
+                <Select
+                  id="vision-channel"
+                  ariaLabel={text('vision_channel')}
+                  value={fields.vision_source ?? ''}
+                  placeholder={fields.vision_source}
+                  options={[
+                    ...channels.map((item) => ({
+                      value: item.id,
+                      label: item.label,
+                      groupLabel: text('vision_configured'),
+                    })),
+                    { value: 'custom-openai', label: text('vision_custom') },
                   ]}
                   dropdownClassName={styles.options}
                   disabled={disabled}
@@ -357,10 +404,11 @@ export function PrivateRouteEditor({
                 />
               </div>
             )}
-            {custom ? (
+            {custom || manualModel ? (
               <Input
                 id="cc-vision"
                 label={text('vision')}
+                hint={manualModel ? text('vision_manual_model') : undefined}
                 value={fields.vision_model}
                 maxLength={160}
                 disabled={disabled}
@@ -385,6 +433,16 @@ export function PrivateRouteEditor({
               )
             )}
           </div>
+          {missingEgress && (
+            <div className="error-box" role="alert">
+              {text('vision_proxy')}
+            </div>
+          )}
+          {visionOn && !missingEgress && !unavailable && unverified && !result && !testError && (
+            <div className={styles.note} role="status">
+              {text('vision_unverified')}
+            </div>
+          )}
           {(unavailable || !extended) && (
             <div className={styles.note} role="status">
               {text(unavailable ? 'vision_unavailable' : 'vision_hint')}
@@ -456,7 +514,9 @@ export function PrivateRouteEditor({
                   type="button"
                   variant="secondary"
                   className={styles.test}
-                  disabled={disabled || !visionValid || unavailable || secretInFields}
+                  disabled={
+                    disabled || !visionValid || unavailable || missingEgress || secretInFields
+                  }
                   loading={testing}
                   onClick={probe}
                   data-testid="private-route-test-vision"
@@ -466,15 +526,16 @@ export function PrivateRouteEditor({
               </div>
               <div className={styles.note}>{text('vision_scope')}</div>
               {result && (
-                <div className={styles.note} role="status">
+                <div ref={feedback} className={styles.note} role="status">
                   <strong>
                     {source?.label} · {result.model} · {result.elapsed_ms} ms
                   </strong>
+                  <div>{text('vision_sample_expected')}</div>
                   <div>{result.text}</div>
                 </div>
               )}
               {testError && (
-                <div className="error-box" role="alert">
+                <div ref={feedback} className="error-box" role="alert">
                   {text(testError)}
                 </div>
               )}
