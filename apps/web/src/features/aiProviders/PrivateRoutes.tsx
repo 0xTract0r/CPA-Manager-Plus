@@ -125,9 +125,13 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
   const locked = disabled || busy || readOnly || error === 'stale';
   const routes = info?.routes ?? [];
   const extended = Array.isArray(info?.vision_sources);
-  const offlineSources = new Set(
-    info?.vision_sources?.filter((entry) => entry.egress_missing).map((entry) => entry.id)
+  const offlineSources = new Map(
+    info?.vision_sources?.filter((entry) => entry.egress_missing).map((entry) => [entry.id, entry])
   );
+  const lacksEgress = (route: PrivateRoute) => {
+    const source = offlineSources.get(route.vision_source ?? '');
+    return !!source && !(route.vision_direct && source.direct_available);
+  };
   const query = search.trim().toLowerCase();
   const matches = routes.filter((item) =>
     [item.alias, item.display_name, item.provider_name, item.base_url, item.upstream_model].some(
@@ -261,7 +265,15 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                         : item.vision_model}
                   </span>
                   {offlineSources.has(item.vision_source ?? '') && (
-                    <span className={styles.note}>{text('vision_proxy')}</span>
+                    <span className={styles.note}>
+                      {text(
+                        offlineSources.get(item.vision_source ?? '')?.direct_available
+                          ? item.vision_direct
+                            ? 'vision_direct_active'
+                            : 'vision_choose_egress'
+                          : 'vision_proxy'
+                      )}
+                    </span>
                   )}
                   {item.backup_route_id && (
                     <span className={styles.note}>
@@ -281,9 +293,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                     <ToggleSwitch
                       ariaLabel={text('enabled') + ' ' + item.alias}
                       label={item.disabled ? text('off') : text('on')}
-                      disabled={
-                        locked || (item.disabled && offlineSources.has(item.vision_source ?? ''))
-                      }
+                      disabled={locked || (item.disabled && lacksEgress(item))}
                       checked={!item.disabled}
                       onChange={(enabled) =>
                         void save({
