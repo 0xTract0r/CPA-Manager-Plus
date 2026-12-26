@@ -2532,7 +2532,7 @@
     "custom_range_end": "Конец",
     "custom_range_required": "Укажите время начала и окончания.",
     "custom_range_invalid": "Время окончания не может быть раньше времени начала.",
-    "search_placeholder": "Поиск по диалогу, аккаунту, ключу…",
+    "search_placeholder": "Диалог или ID, аккаунт, ключ",
     "more_filters": "Фильтры",
     "drilldown_active": "Срез запросов",
     "summary_details": "Подробнее",

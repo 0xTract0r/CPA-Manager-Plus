@@ -47,6 +47,42 @@ func TestConversationTitlesAnalytics(t *testing.T) {
 	}
 }
 
+func TestConversationIDKeywordSearch(t *testing.T) {
+	ctx := context.Background()
+	db := newMonitoringTestStore(t)
+	const a = "claude:e8e1108c-1234-4000-8000-000000000001"
+	const b = "codex:00000000-0000-4000-8000-0000e8e1108c"
+	events := []usage.Event{
+		{EventHash: "one", TimestampMS: 1001, Model: "alpha", RawJSON: `{"session_id":"` + a + `"}`},
+		{EventHash: "two", TimestampMS: 1002, Model: "beta", Failed: true, RawJSON: `{"detail":{"session_id":"` + b + `"}}`},
+		{EventHash: "three", TimestampMS: 1003, Model: "beta", RawJSON: `{"other":"e8e1108c"}`},
+		{EventHash: "four", TimestampMS: 1004, Model: "beta", RawJSON: "malformed"},
+		{EventHash: "outside", TimestampMS: 2001, Model: "alpha", RawJSON: `{"session_id":"` + a + `"}`},
+	}
+	if _, err := db.InsertEvents(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(db)
+	check := func(q string, filters Filters, want int, first string) {
+		t.Helper()
+		r, err := svc.Analytics(ctx, Request{FromMS: 1000, ToMS: 2000, NowMS: 2000, SearchQuery: q, Filters: filters,
+			Include: Include{Summary: true, EventsPage: &EventsPage{Limit: 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int(r.Summary.TotalCalls) != want || len(r.Events.Items) != min(1, want) || (want > 0 && r.Events.Items[0].SessionID != first) {
+			t.Fatalf("query %q: total=%d, page=%d, want %d and first %q", q, r.Summary.TotalCalls, len(r.Events.Items), want, first)
+		}
+	}
+	check(" E8E1108C ", Filters{}, 2, b)
+	check("CLAUDE:e8e1108c", Filters{}, 1, a)
+	check(a, Filters{}, 1, a)
+	check(b[len("codex:"):], Filters{}, 1, b)
+	check("e8e1108c", Filters{SessionID: a}, 1, a)
+	check("e8e1108c", Filters{Models: []string{"beta"}}, 1, b)
+	check(a, Filters{SessionID: b}, 0, "")
+}
+
 func TestTitleSearchAndWeightedCacheAcrossPages(t *testing.T) {
 	db := newMonitoringTestStore(t)
 	ctx := context.Background()
