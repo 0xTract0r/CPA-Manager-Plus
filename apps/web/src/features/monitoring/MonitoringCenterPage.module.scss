@@ -3368,7 +3368,7 @@
     --metric-slow: #ff938b;
   }
   --realtime-col-cache: 76px;
-  --realtime-col-cost: 86px;
+  --realtime-col-cost: 110px; // 最多六位小数，保留滚动条间距。
   --realtime-source-width: 180px;
 
   // 较长的本地化表头、状态文字与计量单位按各自所需的宽度预留。

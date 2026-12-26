@@ -560,8 +560,10 @@ describe('RealtimeEventsPanel', () => {
       expect(cell(0, false, true)).not.toContain('$0.00');
       expect(cell(0)).toContain('>$0.00<');
       expect(cell(0.01)).toContain('>$0.01<');
-      expect(cell(0.009999)).toContain('>&lt;$0.01<');
-      expect(cell(0.009999)).toContain('>$0.009999<');
+      expect(cell(0.00811)).toContain('<span>$0.00811</span>');
+      expect(cell(0.00811)).not.toContain('&lt;$0.01');
+      expect(cell(0.009999)).toContain('<span>$0.009999</span>');
+      expect(cell(0.000001)).toContain('<span>$0.000001</span>');
       expect(cell(0.0000001)).toContain('>&lt;$0.000001<');
       expect(cell(0.0000001)).not.toContain('>$0.00<');
       expect(cell(0.2443218)).toContain('>$0.24<');
