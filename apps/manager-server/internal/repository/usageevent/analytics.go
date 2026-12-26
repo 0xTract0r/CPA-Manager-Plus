@@ -2341,8 +2341,11 @@ func analyticsWhere(filter AnalyticsFilter) (string, []any) {
 			searchConditions = append(searchConditions, "lower(coalesce(api_key_hash, '')) = ?")
 			args = append(args, hash)
 		}
+		// 未命名会话也能按完整 ID 或片段查找。只匹配会话字段，避免误搜请求正文。
+		searchConditions = append(searchConditions, "instr(lower("+eventSessionIDExpr+"), ?) > 0")
+		args = append(args, query)
 		if len(filter.SearchSessionIDs) > 0 {
-			// 标题只匹配已同步会话。兼容两种历史结构，坏 JSON 不得中断整页查询。
+			// 标题匹配到的会话与 ID 关键字取并集。
 			ids, _ := json.Marshal(filter.SearchSessionIDs)
 			searchConditions = append(searchConditions, eventSessionIDExpr+" in (select value from json_each(?))")
 			args = append(args, string(ids))

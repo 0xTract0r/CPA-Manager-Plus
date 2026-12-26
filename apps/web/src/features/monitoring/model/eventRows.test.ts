@@ -349,6 +349,13 @@ describe('buildEventRows', () => {
   });
 });
 
+it('indexes the session ID for untitled rows without changing row identity', () => {
+  const [original] = buildRows();
+  const [row] = buildRows({ session_id: 'claude:E8E1108C-1234-4000-8000-000000000001' });
+  expect(row.searchText).toContain('claude:e8e1108c-1234-4000-8000-000000000001');
+  expect(row.id).toBe(original.id);
+});
+
 it('carries title and session without changing row identity or metrics', () => {
   const [original] = buildRows();
   const [named] = buildRows({ session_id: 'codex:one', conversation_title: '并发对话 A' });

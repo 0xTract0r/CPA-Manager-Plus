@@ -2532,7 +2532,7 @@
     "custom_range_end": "End",
     "custom_range_required": "Select both start and end times.",
     "custom_range_invalid": "End time cannot be earlier than start time.",
-    "search_placeholder": "Search chats, accounts, API keys…",
+    "search_placeholder": "Chat title/ID, account, API key",
     "more_filters": "Filters",
     "drilldown_active": "Drill-down active",
     "summary_details": "Stats details",

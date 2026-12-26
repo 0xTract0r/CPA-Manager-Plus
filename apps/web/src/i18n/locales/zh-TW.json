@@ -2532,7 +2532,7 @@
     "custom_range_end": "結束時間",
     "custom_range_required": "請選擇完整的開始與結束時間。",
     "custom_range_invalid": "結束時間不能早於開始時間。",
-    "search_placeholder": "搜尋對話、帳號、API Key 等",
+    "search_placeholder": "搜尋對話名稱/ID、帳號、API Key",
     "more_filters": "篩選",
     "drilldown_active": "已限縮請求範圍",
     "summary_details": "統計詳情",

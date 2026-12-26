@@ -233,6 +233,7 @@ export const buildEventRows = (
         taskKey,
         searchText: buildSearchText(
           detail.conversation_title,
+          detail.session_id,
           detail.__modelName,
           sourceLabel,
           authMeta?.account,
