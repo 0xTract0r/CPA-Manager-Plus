@@ -252,7 +252,7 @@ func TestCodexMemberRevisionDoesNotChangeGlobalFormatVersion(t *testing.T) {
 	if got := AccountHistoryStructureRevision(); got != "identity-3:codex-2:model-1" {
 		t.Fatalf("account history revision = %q", got)
 	}
-	if got := MonitoringProjectionStructureRevision(); got != "identity-3:codex-2:model-1:project-v1" {
+	if got := MonitoringProjectionStructureRevision(); got != "identity-3:codex-2:model-1:project-v2" {
 		t.Fatalf("monitoring projection revision = %q", got)
 	}
 }

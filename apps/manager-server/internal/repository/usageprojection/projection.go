@@ -104,6 +104,10 @@ var SearchColumns = []string{
 	"header_error_kind",
 	"header_error_code",
 	"header_trace_id",
+	// upstream #107: 让实时监控按完整会话 ID 或片段跨页检索请求。session_id 进入
+	// 搜索文档后，投影热路径（search_text）与 usage_events 兜底路径都能命中会话 ID。
+	// parent_session_id 与 access_token_sha256 仍刻意排除，避免联想检索到这些标识。
+	"session_id",
 }
 
 // SearchTextExpression builds one lowercase search document per event. The

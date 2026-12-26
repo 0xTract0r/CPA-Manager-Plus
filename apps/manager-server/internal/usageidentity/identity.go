@@ -200,8 +200,14 @@ func AccountHistoryStructureRevision() string {
 // search document intentionally omits the historical Codex account marker
 // from the project field, so changing that expression must rebuild only the
 // projection/search derivation from immutable usage_events.
+//
+// project-v2 (upstream #107): the search document now includes session_id so
+// requests can be found by full conversation ID or fragment; bumping the
+// revision rebuilds the search/projection (and the pricing projection that
+// shares this revision) from immutable usage_events without changing any
+// pricing calculation.
 func MonitoringProjectionStructureRevision() string {
-	return AccountHistoryStructureRevision() + ":project-v1"
+	return AccountHistoryStructureRevision() + ":project-v2"
 }
 
 func SQLAccountKeyExpression(alias string) string {

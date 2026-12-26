@@ -1609,6 +1609,65 @@ func TestAnalyticsSearchMatchesResolvedModelAndProjectID(t *testing.T) {
 	}
 }
 
+// TestAnalyticsSearchMatchesSessionIDViaProjection 覆盖 upstream #107 在 v8 投影热路径上的
+// 会话 ID 搜索。生产旧架构所有搜索都走 usage_events；v8 增加了预计算的监控投影，搜索命中
+// 投影 search_text。把 session_id 加入 usageprojection.SearchColumns 并 bump 投影版本重建后，
+// 即便投影可用（生产常态）也能按完整会话 ID 或片段跨页命中，大小写不敏感、裁剪首尾空白，
+// 并与既有文本列取 OR。
+func TestAnalyticsSearchMatchesSessionIDViaProjection(t *testing.T) {
+	db := newMonitoringTestStore(t)
+	ctx := context.Background()
+	fromMS := time.Date(2026, time.August, 2, 0, 0, 0, 0, time.UTC).UnixMilli()
+	toMS := fromMS + time.Hour.Milliseconds()
+
+	const sessionA = "claude:e8e1108c-1234-4000-8000-000000000001"
+	const sessionB = "codex:00000000-0000-4000-8000-0000e8e1108c"
+	eventA := monitoringEvent("proj-session-a", fromMS+1_000, "alpha", "auth-a", "source-a", false, 1, 1, 0, 0, 2, nil)
+	eventA.SessionID = sessionA
+	eventB := monitoringEvent("proj-session-b", fromMS+2_000, "beta", "auth-b", "source-b", true, 1, 1, 0, 0, 2, nil)
+	eventB.SessionID = sessionB
+	// 片段只出现在模型名里（非会话字段），确认会话搜索与既有文本列的 OR 关系。
+	eventC := monitoringEvent("proj-session-c", fromMS+3_000, "gamma-unique-model", "auth-c", "source-c", false, 1, 1, 0, 0, 2, nil)
+	if _, err := db.InsertEvents(ctx, []usage.Event{eventA, eventB, eventC}); err != nil {
+		t.Fatalf("insert events: %v", err)
+	}
+	// 构建监控投影，让搜索走预计算的 search_text 热路径（投影 schema_version 变 ready）。
+	catchUpMonitoringArchiveDeleteReadiness(t, ctx, db)
+
+	check := func(query string, wantTotal int, wantFirstHash string) {
+		t.Helper()
+		resp, err := New(db, true).Analytics(ctx, Request{
+			FromMS:      fromMS,
+			ToMS:        toMS,
+			SearchQuery: query,
+			Include:     Include{Summary: true, EventsPage: &EventsPage{Limit: 1}},
+		})
+		if err != nil {
+			t.Fatalf("analytics search %q: %v", query, err)
+		}
+		if resp.Summary == nil || int(resp.Summary.TotalCalls) != wantTotal {
+			t.Fatalf("search %q summary = %#v, want total %d", query, resp.Summary, wantTotal)
+		}
+		if wantTotal == 0 {
+			return
+		}
+		if resp.Events == nil || len(resp.Events.Items) != 1 || resp.Events.Items[0].EventHash != testCanonicalHash(wantFirstHash) {
+			t.Fatalf("search %q events = %#v", query, resp.Events)
+		}
+	}
+
+	// 片段大小写不敏感、首尾空白被裁剪，命中两个会话。
+	check(" E8E1108C ", 2, "proj-session-b")
+	// 带前缀的片段只命中对应会话。
+	check("CLAUDE:e8e1108c", 1, "proj-session-a")
+	// 完整会话 ID 精确命中。
+	check(sessionA, 1, "proj-session-a")
+	// 去掉前缀的 UUID 片段命中 codex 会话。
+	check(sessionB[len("codex:"):], 1, "proj-session-b")
+	// 新增会话搜索不影响既有文本列：按模型名仍可独立命中。
+	check("gamma-unique-model", 1, "proj-session-c")
+}
+
 func TestAnalyticsSearchMatchesAccountSnapshotsWhenSourceIsMasked(t *testing.T) {
 	db := newMonitoringTestStore(t)
 	ctx := context.Background()

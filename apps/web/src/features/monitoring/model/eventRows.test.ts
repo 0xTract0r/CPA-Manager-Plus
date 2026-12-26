@@ -212,7 +212,7 @@ describe('buildEventRows', () => {
     expect(row.searchText).toContain('test-client/1.0');
   });
 
-  it('populates request metadata fields on row without leaking new tokens into searchText', () => {
+  it('indexes the session ID but keeps parent session and access token out of searchText', () => {
     const [row] = buildRows({
       __responseModel: 'gpt-4o-mini',
       session_id: 'secret-session-id-999',
@@ -228,7 +228,9 @@ describe('buildEventRows', () => {
     expect(row.accessTokenSha256).toBe('sha256-secret-hash-777');
     expect(row.generate).toBe(true);
     expect(row.stream).toBe(false);
-    expect(row.searchText).not.toContain('secret-session-id-999');
+    // upstream #107 让会话 ID 可按片段检索，因此 session_id 进入 searchText；
+    // parent_session_id 与 access_token_sha256 仍保持不可搜，避免这些标识被联想检索。
+    expect(row.searchText).toContain('secret-session-id-999');
     expect(row.searchText).not.toContain('parent-secret-session-888');
     expect(row.searchText).not.toContain('sha256-secret-hash-777');
   });
@@ -849,6 +851,13 @@ describe('buildEventRows', () => {
     // 兜底 key 不应包含数组 index 本身作为唯一区分因子。
     expect(idsBeforePrepend[0]).not.toMatch(/-\d+$/);
   });
+});
+
+it('indexes the session ID for untitled rows without changing row identity', () => {
+  const [original] = buildRows();
+  const [row] = buildRows({ session_id: 'claude:E8E1108C-1234-4000-8000-000000000001' });
+  expect(row.searchText).toContain('claude:e8e1108c-1234-4000-8000-000000000001');
+  expect(row.id).toBe(original.id);
 });
 
 it('carries title and session without changing row identity or metrics', () => {
