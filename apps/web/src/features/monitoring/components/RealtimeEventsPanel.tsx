@@ -1447,14 +1447,13 @@ function RealtimeCompactCost({
   if (!priced || !Number.isFinite(amount) || amount < 0) {
     return <span className={styles.realtimeCostUnpriced}>{t('monitoring.cost_unpriced')}</span>;
   }
-  const display = amount > 0 && amount < 0.01 ? `<${formatUsd(0.01)}` : formatUsd(amount);
   const detail = amount > 0 && amount < 0.000001
     ? `<$${preciseUsd.format(0.000001)}`
     : `$${preciseUsd.format(amount)}`;
   return (
     <RealtimeTextCell
       kind="cost"
-      text={display}
+      text={amount > 0 && amount < 0.01 ? detail : formatUsd(amount)}
       ariaLabel={detail}
       tooltipId={tooltipId}
       tooltipLines={[detail]}
