@@ -359,3 +359,14 @@ export function textTestError(err: unknown) {
     return label;
   return 'text_failed';
 }
+
+// A hidden draft may be incomplete or contain an unconfirmed replacement key.
+export function retainedVision(saved?: RouteSettings) {
+  return {
+    vision_model: saved?.vision_model ?? 'off',
+    vision_source: saved?.vision_source ?? 'codex',
+    vision_mode: saved?.vision_mode ?? 'auto',
+    vision_base_url: saved?.vision_base_url ?? '',
+    vision_direct: saved?.vision_direct,
+  };
+}

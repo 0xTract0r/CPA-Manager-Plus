@@ -15,6 +15,7 @@ import {
   nativeTarget,
   usesNative,
   testText,
+  retainedVision,
   textTestError,
   visionChoices,
   visionModes,
@@ -93,6 +94,7 @@ export function PrivateRouteEditor({
   const base = normalizeBase(fields.base_url);
   const newTarget = !!id && base !== normalizeBase(initial.base_url);
   const keyRequired = !id || newTarget;
+  const submittedVisionKey = alternate ? visionKey : '';
   const settings = {
     ...fields,
     base_url: base,
@@ -105,6 +107,7 @@ export function PrivateRouteEditor({
       vision_base_url: custom ? normalizeBase(fields.vision_base_url ?? '') : '',
       vision_model: fields.vision_model.trim(),
     }),
+    ...(!alternate && retainedVision(id ? initial : undefined)),
   };
   const targetChanged = newTarget || settings.upstream_model !== initial.upstream_model;
   if (targetChanged) delete settings.compaction_mode;
@@ -165,7 +168,8 @@ export function PrivateRouteEditor({
     !secretInFields &&
     !!settings.provider_name &&
     !!settings.display_name;
-  const changed = !!key || !!visionKey || JSON.stringify(settings) !== JSON.stringify(initial);
+  const changed =
+    !!key || !!submittedVisionKey || JSON.stringify(settings) !== JSON.stringify(initial);
   const models = [
     ...(!extended ? [{ value: 'off', label: text('vision_off') }] : []),
     ...choices.map((value) => ({ value, label: value })),
@@ -264,7 +268,7 @@ export function PrivateRouteEditor({
         onSubmit={(event) => {
           event.preventDefault();
           if (!valid || disabled || !changed || testError === 'stale') return;
-          onSave({ action: id ? 'update' : 'create', id, settings }, key, visionKey);
+          onSave({ action: id ? 'update' : 'create', id, settings }, key, submittedVisionKey);
         }}
       >
         <div className={styles.summary}>

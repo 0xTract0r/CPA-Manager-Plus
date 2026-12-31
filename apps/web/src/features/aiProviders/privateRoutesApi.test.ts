@@ -9,6 +9,7 @@ import {
   savePrivateRoute,
   testVision,
   testText,
+  retainedVision,
   usesNative,
   textTestError,
   visionChoices,
@@ -329,4 +330,30 @@ it('chooses native only for an advertised primary and seals a disposable text pr
   );
   expect(textTestError({ status: 409 })).toBe('stale');
   expect(textTestError({ data: { error: 'sensitive' } })).toBe('text_failed');
+});
+
+it('does not submit unsaved custom vision fields when the editor hides them', () => {
+  const draft = {
+    ...routeSettings(),
+    vision_model: 'temporary',
+    vision_source: 'custom-openai',
+    vision_base_url: 'https://example.org/v1',
+  };
+  expect({ ...draft, ...retainedVision() }).toMatchObject({
+    vision_model: 'off',
+    vision_source: 'codex',
+    vision_base_url: '',
+  });
+  const saved = {
+    ...routeSettings(),
+    vision_model: 'old',
+    vision_source: 'channel:lab',
+    vision_direct: true,
+  };
+  expect({ ...draft, ...retainedVision(saved) }).toMatchObject({
+    vision_model: 'old',
+    vision_source: 'channel:lab',
+    vision_base_url: '',
+    vision_direct: true,
+  });
 });
