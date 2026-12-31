@@ -8,6 +8,10 @@ import {
   routeSettings,
   savePrivateRoute,
   testVision,
+  testText,
+  retainedVision,
+  usesNative,
+  textTestError,
   visionChoices,
   visionTestError,
 } from './privateRoutesApi';
@@ -283,5 +287,73 @@ describe('private routes', () => {
     await expect(savePrivateRoute(legacy, { action: 'delete', id: 'legacy' })).rejects.toThrow(
       'Read-only'
     );
+  });
+});
+
+it('chooses native only for an advertised primary and seals a disposable text probe', async () => {
+  const keys = nacl.box.keyPair();
+  const target = { base_url: 'https://api.example.org/v1', upstream_model: 'ds' };
+  const info = {
+    configured: true,
+    routes: [],
+    revision: 'rev',
+    key_public: btoa(String.fromCharCode(...keys.publicKey)),
+    native_targets: [target],
+    text_probe: true,
+  };
+  const fields = { ...routeSettings(), ...target, image_mode: 'auto' as const };
+  expect(usesNative(info, fields)).toBe(true);
+  expect(usesNative(info, { ...fields, use_backup: true })).toBe(false);
+  expect(usesNative(info, { ...fields, base_url: 'https://other.example' })).toBe(false);
+  expect(usesNative(info, { ...fields, image_mode: 'separate' })).toBe(false);
+  const api = vi.mocked(apiClient.patch);
+  api.mockResolvedValueOnce({ ok: true, elapsed_ms: 210 });
+  expect(await testText(info, 'legacy', fields, 'mock-credential')).toBe(210);
+  const body = api.mock.calls[api.mock.calls.length - 1]?.[1] as { key_box: string };
+  expect(body).toEqual({
+    revision: 'rev',
+    id: 'legacy',
+    action: 'test_text',
+    settings: target,
+    key_box: expect.any(String),
+  });
+  expect(JSON.stringify(body)).not.toContain('mock-credential');
+  const pack = Uint8Array.from(atob(body.key_box), (v) => v.charCodeAt(0));
+  const opened = nacl.box.open(
+    pack.slice(56),
+    pack.slice(32, 56),
+    pack.slice(0, 32),
+    keys.secretKey
+  );
+  expect(new TextDecoder().decode(opened!)).toBe(
+    ['rev', 'test_text', 'legacy', target.base_url, 'mock-credential'].join('\n')
+  );
+  expect(textTestError({ status: 409 })).toBe('stale');
+  expect(textTestError({ data: { error: 'sensitive' } })).toBe('text_failed');
+});
+
+it('does not submit unsaved custom vision fields when the editor hides them', () => {
+  const draft = {
+    ...routeSettings(),
+    vision_model: 'temporary',
+    vision_source: 'custom-openai',
+    vision_base_url: 'https://example.org/v1',
+  };
+  expect({ ...draft, ...retainedVision() }).toMatchObject({
+    vision_model: 'off',
+    vision_source: 'codex',
+    vision_base_url: '',
+  });
+  const saved = {
+    ...routeSettings(),
+    vision_model: 'old',
+    vision_source: 'channel:lab',
+    vision_direct: true,
+  };
+  expect({ ...draft, ...retainedVision(saved) }).toMatchObject({
+    vision_model: 'old',
+    vision_source: 'channel:lab',
+    vision_base_url: '',
+    vision_direct: true,
   });
 });

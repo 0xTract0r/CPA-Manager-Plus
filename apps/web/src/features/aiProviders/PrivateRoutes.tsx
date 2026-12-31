@@ -8,6 +8,7 @@ import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { useNotificationStore } from '@/stores';
 import {
   loadPrivateRoutes,
+  usesNative,
   routeSettings,
   savePrivateRoute,
   type PrivateRoute,
@@ -129,6 +130,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
     info?.vision_sources?.filter((entry) => entry.egress_missing).map((entry) => [entry.id, entry])
   );
   const lacksEgress = (route: PrivateRoute) => {
+    if (route.image_mode === 'off' || (info && usesNative(info, route))) return false;
     const source = offlineSources.get(route.vision_source ?? '');
     return !!source && !(route.vision_direct && source.direct_available);
   };
@@ -141,6 +143,7 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
 
   function edit(route?: PrivateRoute, clone = false) {
     const settings = routeSettings(route, clone, extended);
+    if (info?.native_targets && !settings.image_mode) settings.image_mode = 'auto';
     setError('');
     setDraft({ id: clone ? '' : (route?.id ?? ''), initial: settings });
   }
@@ -250,31 +253,35 @@ export function PrivateRoutes({ disabled, refresh }: { disabled: boolean; refres
                   </span>
                   <span className={styles.note}>
                     {text('vision')} ·{' '}
-                    {item.vision_model === 'off'
-                      ? text('vision_off')
-                      : extended
-                        ? [
-                            info?.vision_sources?.find(
-                              (s) => s.id === (item.vision_source || 'codex')
-                            )?.label ||
-                              item.vision_source ||
-                              'Codex',
-                            item.vision_model,
-                            text('vision_' + (item.vision_mode || 'auto')),
-                          ].join(' · ')
-                        : item.vision_model}
+                    {info && usesNative(info, item)
+                      ? text('image_native')
+                      : item.image_mode === 'off' || item.vision_model === 'off'
+                        ? text('vision_off')
+                        : extended
+                          ? [
+                              info?.vision_sources?.find(
+                                (s) => s.id === (item.vision_source || 'codex')
+                              )?.label ||
+                                item.vision_source ||
+                                'Codex',
+                              item.vision_model,
+                              text('vision_' + (item.vision_mode || 'auto')),
+                            ].join(' · ')
+                          : item.vision_model}
                   </span>
-                  {offlineSources.has(item.vision_source ?? '') && (
-                    <span className={styles.note}>
-                      {text(
-                        offlineSources.get(item.vision_source ?? '')?.direct_available
-                          ? item.vision_direct
-                            ? 'vision_direct_active'
-                            : 'vision_choose_egress'
-                          : 'vision_proxy'
-                      )}
-                    </span>
-                  )}
+                  {item.image_mode !== 'off' &&
+                    !(info && usesNative(info, item)) &&
+                    offlineSources.has(item.vision_source ?? '') && (
+                      <span className={styles.note}>
+                        {text(
+                          offlineSources.get(item.vision_source ?? '')?.direct_available
+                            ? item.vision_direct
+                              ? 'vision_direct_active'
+                              : 'vision_choose_egress'
+                            : 'vision_proxy'
+                        )}
+                      </span>
+                    )}
                   {item.backup_route_id && (
                     <span className={styles.note}>
                       {text(item.use_backup ? 'using_backup' : 'backup')} ·{' '}
