@@ -11,6 +11,11 @@ import {
   compactionModes,
   customVision,
   testVision,
+  imageModes,
+  nativeTarget,
+  usesNative,
+  testText,
+  textTestError,
   visionChoices,
   visionModes,
   visionTestError,
@@ -52,17 +57,24 @@ export function PrivateRouteEditor({
   const [key, setKey] = useState('');
   const [visionKey, setVisionKey] = useState('');
   const [testing, setTesting] = useState(false);
+  const [textTesting, setTextTesting] = useState(false);
+  const [textResult, setTextResult] = useState<number | string>();
+  useEffect(() => setTextResult(undefined), [fields.base_url, fields.upstream_model, key]);
   const [testError, setTestError] = useState('');
   const [result, setResult] = useState<VisionResult>();
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (result || testError) feedback.current?.scrollIntoView?.({ block: 'nearest' });
   }, [result, testError]);
-  const disabled = locked || testing || testError === 'stale';
+  const disabled =
+    locked || testing || textTesting || textResult === 'stale' || testError === 'stale';
   const sources = info.vision_sources;
   const extended = Array.isArray(sources);
   const [inputOff, setInputOff] = useState(initial.vision_model === 'off');
   const visionOn = extended ? !inputOff : fields.vision_model !== 'off';
+  const imageOptions = extended && Array.isArray(info.native_targets);
+  const native = imageOptions && usesNative(info, fields);
+  const alternate = !imageOptions || (!native && fields.image_mode !== 'off');
   const source = sources?.find((entry) => entry.id === fields.vision_source);
   const custom = extended && visionOn && customVision(fields.vision_source);
   const channels = sources?.filter((item) => item.id.startsWith('channel:')) ?? [];
@@ -73,7 +85,10 @@ export function PrivateRouteEditor({
   const directOption =
     visionOn && source?.id.startsWith('channel:') && source.direct_available === true;
   const missingEgress =
-    visionOn && source?.egress_missing === true && !(directOption && fields.vision_direct);
+    alternate &&
+    visionOn &&
+    source?.egress_missing === true &&
+    !(directOption && fields.vision_direct);
   const savedDirect = !!initial.vision_direct && fields.vision_source === initial.vision_source;
   const base = normalizeBase(fields.base_url);
   const newTarget = !!id && base !== normalizeBase(initial.base_url);
@@ -137,9 +152,10 @@ export function PrivateRouteEditor({
   );
   const backup = candidates.find((r) => r.id === fields.backup_route_id);
   const valid =
-    (!unavailable || keepModel) &&
+    !(fields.image_mode === 'native' && !native) &&
+    (!alternate || !unavailable || keepModel) &&
     (!missingEgress || fields.disabled || (keepModel && !initial.disabled)) &&
-    visionValid &&
+    (!alternate || visionValid) &&
     (!fields.backup_route_id || !!backup) &&
     !aliasConflict &&
     aliasOK &&
@@ -182,6 +198,18 @@ export function PrivateRouteEditor({
     );
   }
 
+  async function checkText() {
+    setTextTesting(true);
+    setTextResult(undefined);
+    try {
+      setTextResult(await testText(info, id, settings, key));
+    } catch (e) {
+      setTextResult(textTestError(e));
+    } finally {
+      setTextTesting(false);
+    }
+  }
+
   async function probe() {
     setTesting(true);
     setTestError('');
@@ -201,13 +229,13 @@ export function PrivateRouteEditor({
       title={text(id ? 'edit' : 'add')}
       width={680}
       onClose={onClose}
-      closeDisabled={busy}
+      closeDisabled={busy || testing || textTesting}
       footer={
         <>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>
+          <Button variant="secondary" disabled={busy || testing || textTesting} onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          {error === 'stale' || testError === 'stale' ? (
+          {error === 'stale' || testError === 'stale' || textResult === 'stale' ? (
             <Button onClick={onReload} disabled={busy}>
               {text('reload')}
             </Button>
@@ -357,210 +385,272 @@ export function PrivateRouteEditor({
             </div>
           )}
         </div>
-        <div className={styles.section}>
-          <div className={extended && visionOn ? styles.pair : undefined}>
-            {extended && (
-              <div className={styles.vision}>
-                <label htmlFor="vision-source">{text('vision_source')}</label>
-                <Select
-                  id="vision-source"
-                  ariaLabel={text('vision_source')}
-                  value={
-                    visionOn
-                      ? openAI
-                        ? 'custom-openai'
-                        : (fields.vision_source ?? 'codex')
-                      : 'off'
-                  }
-                  placeholder={fields.vision_source}
-                  options={[
-                    { value: 'off', label: text('vision_off') },
-                    ...sources
-                      .filter((item) => !item.id.startsWith('channel:'))
-                      .map((item) => ({ value: item.id, label: item.label })),
-                  ]}
-                  dropdownClassName={styles.options}
-                  disabled={disabled}
-                  onChange={(value) => {
-                    if (value === 'custom-openai' && visionOn && openAI) return;
-                    selectSource(value === 'custom-openai' ? (channels[0]?.id ?? value) : value);
-                  }}
-                />
-              </div>
-            )}
-            {visionOn && extended && openAI && (channels.length > 0 || !custom) && (
-              <div className={styles.vision}>
-                <label htmlFor="vision-channel">{text('vision_channel')}</label>
-                <Select
-                  id="vision-channel"
-                  ariaLabel={text('vision_channel')}
-                  value={fields.vision_source ?? ''}
-                  placeholder={fields.vision_source}
-                  options={[
-                    ...channels.map((item) => ({
-                      value: item.id,
-                      label: item.label,
-                      groupLabel: text('vision_configured'),
-                    })),
-                    { value: 'custom-openai', label: text('vision_custom') },
-                  ]}
-                  dropdownClassName={styles.options}
-                  disabled={disabled}
-                  onChange={selectSource}
-                />
-              </div>
-            )}
-            {custom || manualModel ? (
-              <Input
-                id="cc-vision"
-                label={text('vision')}
-                hint={manualModel ? text('vision_manual_model') : undefined}
-                value={fields.vision_model}
-                maxLength={160}
+        {info.text_probe && (
+          <div className={styles.summary}>
+            <div className={styles.note} role="status" data-testid="text-result" aria-live="polite">
+              {typeof textResult === 'number'
+                ? t('private_routes.text_ok', { ms: textResult })
+                : text(textResult ?? 'text_hint')}
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="private-route-test-text"
+              disabled={
+                disabled ||
+                !baseOK ||
+                !upstreamOK ||
+                !keyOK ||
+                secretInFields ||
+                settings.upstream_model.toLowerCase() === 'auto'
+              }
+              loading={textTesting}
+              onClick={checkText}
+            >
+              {text('text_test')}
+            </Button>
+          </div>
+        )}
+        {imageOptions && (
+          <div className={styles.section}>
+            <div className={styles.vision}>
+              <label htmlFor="image-mode">{text('image_mode')}</label>
+              <Select
+                id="image-mode"
+                ariaLabel={text('image_mode')}
                 disabled={disabled}
-                required
-                error={fields.vision_model && !visionModelOK ? text('bad_model') : undefined}
-                onChange={(e) => updateVision({ vision_model: e.target.value })}
+                value={fields.image_mode ?? 'separate'}
+                options={imageModes
+                  .filter(
+                    (m) =>
+                      m !== 'native' || nativeTarget(info, fields) || fields.image_mode === 'native'
+                  )
+                  .map((m) => ({ value: m, label: text('image_' + m) }))}
+                onChange={(v) => {
+                  const mode = imageModes.find((m) => m === v);
+                  if (mode) updateVision({ image_mode: mode });
+                }}
               />
-            ) : (
-              (!extended || visionOn) && (
+            </div>
+            <div className={styles.note} role="status">
+              {text(
+                native
+                  ? 'native_hint'
+                  : fields.image_mode === 'native'
+                    ? 'native_invalid'
+                    : fields.image_mode === 'off'
+                      ? 'vision_off'
+                      : 'separate_hint'
+              )}
+            </div>
+          </div>
+        )}
+        {alternate && (
+          <div className={styles.section}>
+            <div className={extended && visionOn ? styles.pair : undefined}>
+              {extended && (
                 <div className={styles.vision}>
-                  <label htmlFor="cc-vision">{text('vision')}</label>
+                  <label htmlFor="vision-source">{text('vision_source')}</label>
                   <Select
-                    id="cc-vision"
-                    ariaLabel={text('vision')}
-                    value={fields.vision_model}
-                    options={models}
+                    id="vision-source"
+                    ariaLabel={text('vision_source')}
+                    value={
+                      visionOn
+                        ? openAI
+                          ? 'custom-openai'
+                          : (fields.vision_source ?? 'codex')
+                        : 'off'
+                    }
+                    placeholder={fields.vision_source}
+                    options={[
+                      { value: 'off', label: text('vision_off') },
+                      ...sources
+                        .filter((item) => !item.id.startsWith('channel:'))
+                        .map((item) => ({ value: item.id, label: item.label })),
+                    ]}
                     dropdownClassName={styles.options}
-                    disabled={disabled || !models.length}
-                    onChange={(v) => updateVision({ vision_model: v })}
+                    disabled={disabled}
+                    onChange={(value) => {
+                      if (value === 'custom-openai' && visionOn && openAI) return;
+                      selectSource(value === 'custom-openai' ? (channels[0]?.id ?? value) : value);
+                    }}
                   />
                 </div>
-              )
+              )}
+              {visionOn && extended && openAI && (channels.length > 0 || !custom) && (
+                <div className={styles.vision}>
+                  <label htmlFor="vision-channel">{text('vision_channel')}</label>
+                  <Select
+                    id="vision-channel"
+                    ariaLabel={text('vision_channel')}
+                    value={fields.vision_source ?? ''}
+                    placeholder={fields.vision_source}
+                    options={[
+                      ...channels.map((item) => ({
+                        value: item.id,
+                        label: item.label,
+                        groupLabel: text('vision_configured'),
+                      })),
+                      { value: 'custom-openai', label: text('vision_custom') },
+                    ]}
+                    dropdownClassName={styles.options}
+                    disabled={disabled}
+                    onChange={selectSource}
+                  />
+                </div>
+              )}
+              {custom || manualModel ? (
+                <Input
+                  id="cc-vision"
+                  label={text('vision')}
+                  hint={manualModel ? text('vision_manual_model') : undefined}
+                  value={fields.vision_model}
+                  maxLength={160}
+                  disabled={disabled}
+                  required
+                  error={fields.vision_model && !visionModelOK ? text('bad_model') : undefined}
+                  onChange={(e) => updateVision({ vision_model: e.target.value })}
+                />
+              ) : (
+                (!extended || visionOn) && (
+                  <div className={styles.vision}>
+                    <label htmlFor="cc-vision">{text('vision')}</label>
+                    <Select
+                      id="cc-vision"
+                      ariaLabel={text('vision')}
+                      value={fields.vision_model}
+                      options={models}
+                      dropdownClassName={styles.options}
+                      disabled={disabled || !models.length}
+                      onChange={(v) => updateVision({ vision_model: v })}
+                    />
+                  </div>
+                )
+              )}
+            </div>
+            {directOption || (savedDirect && source && !source.egress_missing) ? (
+              <div className={styles.directChoice} data-testid="vision-direct-choice">
+                <SelectionCheckbox
+                  ariaLabel={text('vision_direct')}
+                  label={text('vision_direct')}
+                  checked={fields.vision_direct === true}
+                  disabled={disabled}
+                  onChange={(checked) =>
+                    updateVision({ vision_direct: checked || (savedDirect ? false : undefined) })
+                  }
+                />
+                <div className={styles.note}>{text('vision_direct_hint')}</div>
+              </div>
+            ) : missingEgress ? (
+              <div className="error-box" role="alert">
+                {text('vision_proxy')}
+              </div>
+            ) : null}
+            {visionOn && !missingEgress && !unavailable && unverified && !result && !testError && (
+              <div className={styles.note} role="status">
+                {text('vision_unverified')}
+              </div>
+            )}
+            {(unavailable || !extended) && (
+              <div className={styles.note} role="status">
+                {text(unavailable ? 'vision_unavailable' : 'vision_hint')}
+              </div>
+            )}
+            {custom && (
+              <div className={styles.pair}>
+                <Input
+                  id="vision-base"
+                  type="url"
+                  label={text('vision_base')}
+                  value={fields.vision_base_url}
+                  placeholder="https://api.example.com/v1"
+                  required
+                  disabled={disabled}
+                  spellCheck={false}
+                  hint={text(
+                    !keepKey && customVision(initial.vision_source) && id
+                      ? 'new_target'
+                      : 'public_https'
+                  )}
+                  error={fields.vision_base_url && !visionBaseOK ? text('bad_base') : undefined}
+                  onChange={(e) =>
+                    updateVision(
+                      { vision_base_url: e.target.value },
+                      normalizeBase(e.target.value) === settings.vision_base_url ? visionKey : ''
+                    )
+                  }
+                />
+                <Input
+                  id="vision-key"
+                  type="password"
+                  label={text('vision_key')}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  value={visionKey}
+                  placeholder={text(keepKey ? 'keep' : 'required_key')}
+                  required={!keepKey}
+                  disabled={disabled}
+                  error={
+                    visionKey && !visionKeyOK
+                      ? text(visionKey === key ? 'different_key' : 'bad_key')
+                      : undefined
+                  }
+                  onChange={(e) => updateVision({}, e.target.value.trim())}
+                />
+              </div>
+            )}
+            {extended && visionOn && (
+              <>
+                <div className={styles.pair}>
+                  <div className={styles.vision}>
+                    <label htmlFor="vision-mode">{text('vision_mode')}</label>
+                    <Select
+                      id="vision-mode"
+                      ariaLabel={text('vision_mode')}
+                      value={fields.vision_mode ?? 'auto'}
+                      options={visionModes.map((value) => ({
+                        value,
+                        label: text('vision_' + value),
+                      }))}
+                      onChange={(v) =>
+                        updateVision({ vision_mode: visionModes.find((mode) => mode === v) })
+                      }
+                      disabled={disabled}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className={styles.test}
+                    disabled={
+                      disabled || !visionValid || unavailable || missingEgress || secretInFields
+                    }
+                    loading={testing}
+                    onClick={probe}
+                    data-testid="private-route-test-vision"
+                  >
+                    {text('vision_test')}
+                  </Button>
+                </div>
+                <div className={styles.note}>{text('vision_scope')}</div>
+                {result && (
+                  <div ref={feedback} className={styles.note} role="status">
+                    <strong>
+                      {source?.label} · {result.model} · {result.elapsed_ms} ms
+                    </strong>
+                    <div>{text('vision_sample_expected')}</div>
+                    <div>{result.text}</div>
+                  </div>
+                )}
+                {testError && (
+                  <div ref={feedback} className="error-box" role="alert">
+                    {text(testError)}
+                  </div>
+                )}
+              </>
             )}
           </div>
-          {directOption || (savedDirect && source && !source.egress_missing) ? (
-            <div className={styles.directChoice} data-testid="vision-direct-choice">
-              <SelectionCheckbox
-                ariaLabel={text('vision_direct')}
-                label={text('vision_direct')}
-                checked={fields.vision_direct === true}
-                disabled={disabled}
-                onChange={(checked) =>
-                  updateVision({ vision_direct: checked || (savedDirect ? false : undefined) })
-                }
-              />
-              <div className={styles.note}>{text('vision_direct_hint')}</div>
-            </div>
-          ) : missingEgress ? (
-            <div className="error-box" role="alert">
-              {text('vision_proxy')}
-            </div>
-          ) : null}
-          {visionOn && !missingEgress && !unavailable && unverified && !result && !testError && (
-            <div className={styles.note} role="status">
-              {text('vision_unverified')}
-            </div>
-          )}
-          {(unavailable || !extended) && (
-            <div className={styles.note} role="status">
-              {text(unavailable ? 'vision_unavailable' : 'vision_hint')}
-            </div>
-          )}
-          {custom && (
-            <div className={styles.pair}>
-              <Input
-                id="vision-base"
-                type="url"
-                label={text('vision_base')}
-                value={fields.vision_base_url}
-                placeholder="https://api.example.com/v1"
-                required
-                disabled={disabled}
-                spellCheck={false}
-                hint={text(
-                  !keepKey && customVision(initial.vision_source) && id
-                    ? 'new_target'
-                    : 'public_https'
-                )}
-                error={fields.vision_base_url && !visionBaseOK ? text('bad_base') : undefined}
-                onChange={(e) =>
-                  updateVision(
-                    { vision_base_url: e.target.value },
-                    normalizeBase(e.target.value) === settings.vision_base_url ? visionKey : ''
-                  )
-                }
-              />
-              <Input
-                id="vision-key"
-                type="password"
-                label={text('vision_key')}
-                autoComplete="new-password"
-                spellCheck={false}
-                value={visionKey}
-                placeholder={text(keepKey ? 'keep' : 'required_key')}
-                required={!keepKey}
-                disabled={disabled}
-                error={
-                  visionKey && !visionKeyOK
-                    ? text(visionKey === key ? 'different_key' : 'bad_key')
-                    : undefined
-                }
-                onChange={(e) => updateVision({}, e.target.value.trim())}
-              />
-            </div>
-          )}
-          {extended && visionOn && (
-            <>
-              <div className={styles.pair}>
-                <div className={styles.vision}>
-                  <label htmlFor="vision-mode">{text('vision_mode')}</label>
-                  <Select
-                    id="vision-mode"
-                    ariaLabel={text('vision_mode')}
-                    value={fields.vision_mode ?? 'auto'}
-                    options={visionModes.map((value) => ({
-                      value,
-                      label: text('vision_' + value),
-                    }))}
-                    onChange={(v) =>
-                      updateVision({ vision_mode: visionModes.find((mode) => mode === v) })
-                    }
-                    disabled={disabled}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className={styles.test}
-                  disabled={
-                    disabled || !visionValid || unavailable || missingEgress || secretInFields
-                  }
-                  loading={testing}
-                  onClick={probe}
-                  data-testid="private-route-test-vision"
-                >
-                  {text('vision_test')}
-                </Button>
-              </div>
-              <div className={styles.note}>{text('vision_scope')}</div>
-              {result && (
-                <div ref={feedback} className={styles.note} role="status">
-                  <strong>
-                    {source?.label} · {result.model} · {result.elapsed_ms} ms
-                  </strong>
-                  <div>{text('vision_sample_expected')}</div>
-                  <div>{result.text}</div>
-                </div>
-              )}
-              {testError && (
-                <div ref={feedback} className="error-box" role="alert">
-                  {text(testError)}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+        )}
         {extended && (
           <div className={styles.section}>
             <div className={styles.vision}>

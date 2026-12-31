@@ -58,7 +58,9 @@ export type RouteTiming = {
   failed?: boolean;
 };
 
+export const imageModes = ['auto', 'native', 'separate', 'off'] as const;
 export type RouteSettings = {
+  image_mode?: (typeof imageModes)[number];
   provider_name: string;
   base_url: string;
   alias: string;
@@ -78,6 +80,8 @@ export type RouteSettings = {
 
 export type PrivateRoute = RouteSettings & { id: string; vision_key_set?: boolean };
 export type RouteCatalog = {
+  text_probe?: boolean;
+  native_targets?: Array<{ base_url: string; upstream_model: string }>;
   configured: boolean;
   revision: string;
   key_public: string;
@@ -101,6 +105,7 @@ export function routeSettings(
   // Only an explicit capability from this gateway enables the editor.
   const mode = route?.compaction_mode;
   return {
+    ...(!clone && route?.image_mode ? { image_mode: route.image_mode } : {}),
     provider_name: route?.provider_name ?? '',
     base_url: route?.base_url ?? '',
     alias: clone ? '' : (route?.alias ?? ''),
@@ -294,4 +299,63 @@ export async function savePrivateRoute(
   const result = verifyCatalog(await apiClient.patch<RouteCatalog>(endpoint, body));
   if (!result.configured) throw new Error('Route binding missing');
   return result;
+}
+
+export function nativeTarget(info: RouteCatalog, fields: RouteSettings) {
+  return (
+    !fields.use_backup &&
+    info.native_targets?.some(
+      (t) =>
+        t.base_url === normalizeBase(fields.base_url) &&
+        t.upstream_model === fields.upstream_model.trim()
+    ) === true
+  );
+}
+
+export function usesNative(info: RouteCatalog, fields: RouteSettings) {
+  return (
+    (fields.image_mode === 'native' || fields.image_mode === 'auto') && nativeTarget(info, fields)
+  );
+}
+
+export async function testText(info: RouteCatalog, id: string, fields: RouteSettings, key = '') {
+  if (!info.configured || info.legacyOnly || !info.text_probe)
+    throw new Error('Text tests are unavailable');
+  const { base_url, upstream_model } = fields;
+  const res = await apiClient.patch<{ ok: boolean; elapsed_ms: number }>(
+    endpoint,
+    {
+      revision: info.revision,
+      action: 'test_text',
+      id,
+      settings: { base_url, upstream_model },
+      ...(key ? { key_box: wrapKey(info, ['test_text', id, base_url], key) } : {}),
+    },
+    { timeout: 60000 }
+  );
+  if (res?.ok !== true || !Number.isFinite(res.elapsed_ms)) throw new Error('Invalid text result');
+  return res.elapsed_ms;
+}
+
+export function textTestError(err: unknown) {
+  const e = err as { status?: number; code?: string; data?: { error?: unknown } };
+  if (e?.status === 409) return 'stale';
+  if (e?.status === 400) return 'text_invalid';
+  if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') return 'text_timeout';
+  const label = e?.data?.error;
+  if (
+    typeof label === 'string' &&
+    [
+      'text_response',
+      'text_auth',
+      'text_not_found',
+      'text_dns',
+      'text_destination',
+      'text_rate_limit',
+      'text_rejected',
+      'text_timeout',
+    ].includes(label)
+  )
+    return label;
+  return 'text_failed';
 }
